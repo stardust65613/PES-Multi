@@ -2,7 +2,7 @@
 ## Technical Specification – MVP
 
 **Project:** Personal Encrypted Storage  
-**Version:** 2.0.0  
+**Version:** 2.0.1  
 **Status:** Architecture Baseline – Multi-user MVP  
 **Platform:** Linux  
 **Deployment:** Docker Compose  
@@ -639,11 +639,11 @@ A random recovery key must be generated during initialization.
 
 The recovery key must be shown to the user once and must be stored separately from the server.
 
-It must provide an independent way to recover the Master Key.
+It must provide an independent way to recover the existing Master Key.
 
-Password reset without the current password or recovery key must not silently generate a new Master Key while preserving access to old files.
+The recovery operation accepts the account identifier, recovery key, and a new password over HTTPS. The backend derives the recovery key-encryption key using that user's stored recovery KDF parameters, unwraps the existing Master Key, derives a new password KEK, and re-wraps the same Master Key. It updates the password verifier and Vault wrapping metadata atomically, revokes all sessions for that user, and rotates the recovery key. The replacement recovery key is shown once and must be stored separately from the server. The recovery request does not create an authenticated session; the user must log in with the new password.
 
-Losing both the password and recovery key means losing the ability to decrypt existing files.
+Password reset without the current password or valid recovery key must not silently generate a new Master Key while preserving access to old files. Losing both the password and current recovery key means losing the ability to decrypt existing files.
 
 ## 5.11. Key Lifecycle
 
@@ -840,15 +840,27 @@ CREATE TABLE users (
     created_by TEXT,
     created_at DATETIME NOT NULL,
     updated_at DATETIME NOT NULL,
-    FOREIGN KEY (created_by) REFERENCES users(id)
+    FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT,
+    CHECK (
+        (status = 'PENDING' AND password_hash IS NULL AND password_salt IS NULL)
+        OR
+        (status IN ('ACTIVE', 'DISABLED') AND password_hash IS NOT NULL AND password_salt IS NOT NULL)
+    )
 );
+
+CREATE UNIQUE INDEX idx_users_single_admin
+    ON users(role) WHERE role = 'ADMIN';
+CREATE INDEX idx_users_status_created
+    ON users(status, created_at);
 ```
 
 Design notes:
 
 - The Bootstrap Admin is created during initial setup and is the only Admin in MVP.
 - Pending users do not have usable credentials until invitation activation completes.
-- A partial unique index or equivalent database constraint must enforce a maximum of one `ADMIN`.
+- `password_hash` stores the password-verification output and `password_salt` stores the independent authentication salt. Authentication Argon2id parameters are versioned in backend configuration; a successful login may upgrade the verifier when parameters change.
+- Authentication password-verifier derivation and Vault KEK derivation must use independent salts and derivation contexts.
+- The partial unique index `idx_users_single_admin` enforces a maximum of one `ADMIN`.
 - Application logic must prevent deletion or disabling of the Bootstrap Admin through ordinary Admin user-management endpoints.
 
 ## 7.2. Vault Metadata
@@ -867,6 +879,9 @@ CREATE TABLE vault_metadata (
     recovery_encrypted_key BLOB NOT NULL,
     recovery_key_nonce BLOB NOT NULL,
     recovery_kdf_salt BLOB NOT NULL,
+    recovery_kdf_memory INTEGER NOT NULL,
+    recovery_kdf_iterations INTEGER NOT NULL,
+    recovery_kdf_parallelism INTEGER NOT NULL,
     created_at DATETIME NOT NULL,
     updated_at DATETIME NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
@@ -909,9 +924,14 @@ CREATE TABLE invitations (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,
     FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT
 );
+
+CREATE INDEX idx_invitations_user_expiry
+    ON invitations(user_id, expires_at);
+CREATE UNIQUE INDEX idx_invitations_one_unused_per_user
+    ON invitations(user_id) WHERE used_at IS NULL;
 ```
 
-Invitation tokens must be random, one-time, expiring, and stored only as hashes. Reissuing an invitation must invalidate any prior unused invitation for the same pending account.
+Invitation tokens must be random, one-time, expiring, and stored only as hashes. Reissuing an invitation must invalidate any prior unused invitation for the same pending account before inserting the replacement.
 
 ## 7.5. Folders
 
@@ -927,6 +947,9 @@ CREATE TABLE folders (
     FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE RESTRICT,
     FOREIGN KEY (owner_id, parent_id) REFERENCES folders(owner_id, id)
 );
+
+CREATE INDEX idx_folders_owner_parent
+    ON folders(owner_id, parent_id);
 ```
 
 A folder's parent must belong to the same owner. Root folders use `NULL` for `parent_id`.
@@ -941,10 +964,11 @@ CREATE TABLE files (
     storage_key TEXT NOT NULL UNIQUE,
     folder_id TEXT,
     mime_type TEXT NOT NULL,
-    size INTEGER NOT NULL,
-    encrypted_size INTEGER NOT NULL,
+    size INTEGER NOT NULL CHECK (size >= 0),
+    encrypted_size INTEGER NOT NULL CHECK (encrypted_size >= 0),
     wrapped_dek BLOB NOT NULL,
     wrap_nonce BLOB NOT NULL,
+    wrap_version INTEGER NOT NULL,
     encryption_version INTEGER NOT NULL,
     created_at DATETIME NOT NULL,
     updated_at DATETIME NOT NULL,
@@ -958,7 +982,7 @@ CREATE INDEX idx_files_owner_folder
     ON files(owner_id, folder_id);
 ```
 
-The composite foreign key prevents a file from referencing a folder owned by another user. Root-level files use `NULL` for `folder_id`.
+The composite foreign key prevents a file from referencing a folder owned by another user. Root-level files use `NULL` for `folder_id`. `encryption_version` identifies the ciphertext/file encryption format and its AAD contract. `wrap_version` identifies the DEK-wrapping format. Both values must be preserved during migration and checked by the corresponding decryption code.
 
 ## 7.7. Audit Logs
 
@@ -972,13 +996,18 @@ CREATE TABLE audit_logs (
     resource_id TEXT,
     status TEXT NOT NULL,
     ip_address TEXT,
+    details_json TEXT,
     created_at DATETIME NOT NULL,
     FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL,
     FOREIGN KEY (target_user_id) REFERENCES users(id) ON DELETE SET NULL
 );
+
+CREATE INDEX idx_audit_created ON audit_logs(created_at);
+CREATE INDEX idx_audit_actor_created ON audit_logs(actor_user_id, created_at);
+CREATE INDEX idx_audit_target_created ON audit_logs(target_user_id, created_at);
 ```
 
-Audit events must identify the actor and, where relevant, the target account/resource. Never log passwords, session tokens, invitation tokens, recovery keys, KEKs, Master Keys, DEKs, or plaintext file contents.
+`details_json` may contain non-secret operational context only. Audit events must identify the actor and, where relevant, the target account/resource. Never log passwords, session tokens, invitation tokens, recovery keys, KEKs, Master Keys, DEKs, or plaintext file contents.
 
 ## 7.8. Database Constraints and Lifecycle
 
@@ -1016,6 +1045,7 @@ Health checks and initial setup status are public. All other endpoints require a
 | POST | /auth/logout | Revoke the current session only | Authenticated |
 | GET | /auth/me | Get current user and session information | Authenticated |
 | POST | /auth/change-password | Change current user's password and revoke that user's sessions | Authenticated |
+| POST | /auth/recovery | Recover the existing Master Key using the user's recovery key and establish new password wrapping | Public with valid recovery material |
 
 ## 8.2. Admin User Management
 
@@ -1191,11 +1221,14 @@ The application uses one Vue frontend with role-aware navigation. Frontend route
 
 ## 10.1. Network Requirements
 
+The application must be accessible only through the local network.
 
 Example:
 
 ```text
-URL: https://pes.home.arpa
+Server IP: 192.168.1.100
+HTTPS Port: 443
+URL: https://192.168.1.100
 ```
 
 Requirements:

@@ -1,0 +1,34 @@
+{
+    debug
+    admin off
+    auto_https disable_redirects
+}
+
+https://pes-multi.home.arpa {
+    tls internal
+
+    encode zstd gzip
+
+    header {
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        -Server
+    }
+
+    log {
+        output stdout
+        format console
+    }
+
+    @api path /api /api/*
+    handle @api {
+        reverse_proxy backend:8080
+    }
+
+    handle {
+        root * /srv
+        try_files {path} /index.html
+        file_server
+    }
+}

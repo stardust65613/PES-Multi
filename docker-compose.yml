@@ -1,0 +1,79 @@
+name: pes-multiuser
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: pes-multiuser-backend:local
+
+    environment:
+      SERVER_PORT: "8080"
+      DATABASE_PATH: ${DATABASE_PATH:-/data/database/pes.db}
+      STORAGE_PATH: ${STORAGE_PATH:-/data/storage}
+      PES_APP_ORIGIN: ${PES_APP_ORIGIN:?PES_APP_ORIGIN is required}
+
+    volumes:
+      - pes_multi_data:/data
+
+    networks:
+      - pes_multi_net
+
+    expose:
+      - "8080"
+
+    restart: unless-stopped
+
+    security_opt:
+      - no-new-privileges:true
+
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/caddy/Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+    image: pes-multiuser-web:local
+
+    environment:
+      PES_HOST: ${PES_HOST:?PES_HOST is required}
+
+    depends_on:
+      backend:
+        condition: service_healthy
+
+    networks:
+      - pes_multi_net
+
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+
+    volumes:
+      - caddy_multi_data:/data
+      - caddy_multi_config:/config
+
+    restart: unless-stopped
+
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  pes_multi_net:
+    name: pes_multi_net
+
+volumes:
+  pes_multi_data:
+    name: pes_multi_data
+  caddy_multi_data:
+    name: caddy_multi_data
+  caddy_multi_config:
+    name: caddy_multi_config

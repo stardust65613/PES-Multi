@@ -11,6 +11,7 @@ var (
 	ErrAlreadyInitialized = errors.New("PES is already initialized")
 	ErrNotInitialized     = errors.New("PES is not initialized")
 	ErrUserNotFound       = errors.New("user not found")
+	ErrUserNotActive      = errors.New("user account is not active")
 	ErrSessionNotFound    = errors.New("session not found")
 )
 
@@ -37,11 +38,18 @@ type User struct {
 	Username     string
 	PasswordHash string
 	PasswordSalt []byte
-	CreatedAt    string
-	UpdatedAt    string
+
+	Role       string
+	Status     string
+	DisabledAt sql.NullString
+
+	CreatedAt string
+	UpdatedAt string
 }
 
 type VaultMetadata struct {
+	UserID string
+
 	EncryptedMasterKey []byte
 	MasterKeyNonce     []byte
 	KDFAlgorithm       string
@@ -84,8 +92,8 @@ func (r *Repository) IsInitialized(
 	return initialized, nil
 }
 
-// CreateInitialAdmin atomically creates the first administrator
-// and its Vault metadata.
+// CreateInitialAdmin atomically creates the Bootstrap Admin
+// and its initial per-user Vault metadata.
 func (r *Repository) CreateInitialAdmin(
 	ctx context.Context,
 	user User,
@@ -139,9 +147,11 @@ func (r *Repository) CreateInitialAdmin(
 			id,
 			username,
 			password_hash,
-			password_salt
+			password_salt,
+			role,
+			status
 		)
-		VALUES (?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, 'ADMIN', 'ACTIVE')
 	`,
 		user.ID,
 		user.Username,
@@ -154,7 +164,7 @@ func (r *Repository) CreateInitialAdmin(
 
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO vault_metadata (
-			id,
+			user_id,
 			encrypted_master_key,
 			master_key_nonce,
 			kdf_algorithm,
@@ -170,8 +180,9 @@ func (r *Repository) CreateInitialAdmin(
 			recovery_kdf_iterations,
 			recovery_kdf_parallelism
 		)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`,
+		user.ID,
 		metadata.EncryptedMasterKey,
 		metadata.MasterKeyNonce,
 		metadata.KDFAlgorithm,
@@ -198,7 +209,7 @@ func (r *Repository) CreateInitialAdmin(
 	return nil
 }
 
-// GetUserByUsername retrieves an administrator by username.
+// GetUserByUsername retrieves a user by username.
 func (r *Repository) GetUserByUsername(
 	ctx context.Context,
 	username string,
@@ -211,6 +222,9 @@ func (r *Repository) GetUserByUsername(
 			username,
 			password_hash,
 			password_salt,
+			role,
+			status,
+			disabled_at,
 			created_at,
 			updated_at
 		FROM users
@@ -220,6 +234,9 @@ func (r *Repository) GetUserByUsername(
 		&user.Username,
 		&user.PasswordHash,
 		&user.PasswordSalt,
+		&user.Role,
+		&user.Status,
+		&user.DisabledAt,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)
@@ -248,6 +265,9 @@ func (r *Repository) GetUserByID(
 			username,
 			password_hash,
 			password_salt,
+			role,
+			status,
+			disabled_at,
 			created_at,
 			updated_at
 		FROM users
@@ -257,6 +277,9 @@ func (r *Repository) GetUserByID(
 		&user.Username,
 		&user.PasswordHash,
 		&user.PasswordSalt,
+		&user.Role,
+		&user.Status,
+		&user.DisabledAt,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)
@@ -272,14 +295,51 @@ func (r *Repository) GetUserByID(
 	return &user, nil
 }
 
-// GetVaultMetadata retrieves the encrypted Vault key material.
+// GetVaultMetadata is retained temporarily for existing
+// single-Admin authentication and recovery flows.
+//
+// IMPORTANT:
+// Multi-user authentication must use GetVaultMetadataForUser.
+// This compatibility method always resolves the Bootstrap Admin Vault.
 func (r *Repository) GetVaultMetadata(
 	ctx context.Context,
 ) (*VaultMetadata, error) {
+	var adminID string
+
+	err := r.db.QueryRowContext(ctx, `
+		SELECT id
+		FROM users
+		WHERE role = 'ADMIN'
+		LIMIT 1
+	`).Scan(&adminID)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotInitialized
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("get Bootstrap Admin ID: %w", err)
+	}
+
+	return r.GetVaultMetadataForUser(ctx, adminID)
+}
+
+// GetVaultMetadataForUser retrieves the Vault metadata
+// belonging to exactly one user.
+func (r *Repository) GetVaultMetadataForUser(
+	ctx context.Context,
+	userID string,
+) (*VaultMetadata, error) {
+	if userID == "" {
+		return nil, errors.New("user ID is required")
+	}
+
 	var metadata VaultMetadata
+	metadata.UserID = userID
 
 	err := r.db.QueryRowContext(ctx, `
 		SELECT
+			user_id,
 			encrypted_master_key,
 			master_key_nonce,
 			kdf_algorithm,
@@ -297,8 +357,9 @@ func (r *Repository) GetVaultMetadata(
 			created_at,
 			updated_at
 		FROM vault_metadata
-		WHERE id = 1
-	`).Scan(
+		WHERE user_id = ?
+	`, userID).Scan(
+		&metadata.UserID,
 		&metadata.EncryptedMasterKey,
 		&metadata.MasterKeyNonce,
 		&metadata.KDFAlgorithm,
@@ -322,13 +383,13 @@ func (r *Repository) GetVaultMetadata(
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("get Vault metadata: %w", err)
+		return nil, fmt.Errorf("get Vault metadata for user: %w", err)
 	}
 
 	return &metadata, nil
 }
 
-// CreateSession creates a new authenticated session.
+// CreateSession creates a session only for an ACTIVE user.
 func (r *Repository) CreateSession(
 	ctx context.Context,
 	session Session,
@@ -340,29 +401,41 @@ func (r *Repository) CreateSession(
 		return errors.New("invalid session data")
 	}
 
-	_, err := r.db.ExecContext(ctx, `
+	result, err := r.db.ExecContext(ctx, `
 		INSERT INTO sessions (
 			id,
 			user_id,
 			token_hash,
 			expires_at
 		)
-		VALUES (?, ?, ?, ?)
+		SELECT ?, u.id, ?, ?
+		FROM users u
+		WHERE u.id = ?
+			AND u.status = 'ACTIVE'
 	`,
 		session.ID,
-		session.UserID,
 		session.TokenHash,
 		session.ExpiresAt,
+		session.UserID,
 	)
 
 	if err != nil {
 		return fmt.Errorf("create session: %w", err)
 	}
 
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("check session creation: %w", err)
+	}
+
+	if rows != 1 {
+		return ErrUserNotActive
+	}
+
 	return nil
 }
 
-// GetActiveSession retrieves a non-revoked, non-expired session.
+// GetActiveSession retrieves a valid session belonging to an ACTIVE user.
 func (r *Repository) GetActiveSession(
 	ctx context.Context,
 	tokenHash string,
@@ -371,17 +444,20 @@ func (r *Repository) GetActiveSession(
 
 	err := r.db.QueryRowContext(ctx, `
 		SELECT
-			id,
-			user_id,
-			token_hash,
-			expires_at,
-			created_at,
-			last_activity_at,
-			revoked_at
-		FROM sessions
-		WHERE token_hash = ?
-			AND revoked_at IS NULL
-			AND expires_at > CURRENT_TIMESTAMP
+			s.id,
+			s.user_id,
+			s.token_hash,
+			s.expires_at,
+			s.created_at,
+			s.last_activity_at,
+			s.revoked_at
+		FROM sessions s
+		INNER JOIN users u
+			ON u.id = s.user_id
+		WHERE s.token_hash = ?
+			AND s.revoked_at IS NULL
+			AND s.expires_at > CURRENT_TIMESTAMP
+			AND u.status = 'ACTIVE'
 	`, tokenHash).Scan(
 		&session.ID,
 		&session.UserID,
@@ -430,9 +506,12 @@ func (r *Repository) CountActiveSessions(
 
 	err := r.db.QueryRowContext(ctx, `
 		SELECT COUNT(*)
-		FROM sessions
-		WHERE revoked_at IS NULL
-			AND expires_at > CURRENT_TIMESTAMP
+		FROM sessions s
+		INNER JOIN users u
+			ON u.id = s.user_id
+		WHERE s.revoked_at IS NULL
+			AND s.expires_at > CURRENT_TIMESTAMP
+			AND u.status = 'ACTIVE'
 	`).Scan(&count)
 
 	if err != nil {
@@ -470,6 +549,12 @@ func (r *Repository) UpdateSessionActivity(
 		WHERE token_hash = ?
 			AND revoked_at IS NULL
 			AND expires_at > CURRENT_TIMESTAMP
+			AND EXISTS (
+				SELECT 1
+				FROM users u
+				WHERE u.id = sessions.user_id
+					AND u.status = 'ACTIVE'
+			)
 	`, tokenHash)
 
 	if err != nil {
@@ -489,7 +574,9 @@ func (r *Repository) UpdateSessionActivity(
 }
 
 // UpdateCredentialsAfterRecovery atomically updates the password,
-// re-wraps the existing Master Key and revokes all active sessions.
+// re-wraps the same Master Key, and revokes all active sessions.
+//
+// The Vault update is scoped to userID.
 func (r *Repository) UpdateCredentialsAfterRecovery(
 	ctx context.Context,
 	userID string,
@@ -536,12 +623,13 @@ func (r *Repository) UpdateCredentialsAfterRecovery(
 	if err != nil {
 		return fmt.Errorf("check password update: %w", err)
 	}
+
 	if rows != 1 {
 		return ErrUserNotFound
 	}
 
-	// 2. Re-wrap the same Master Key with the new password-derived KEK.
-	// Recovery metadata is intentionally unchanged.
+	// 2. Re-wrap the same Master Key for this user only.
+	// Recovery metadata remains unchanged.
 	result, err = tx.ExecContext(ctx, `
 		UPDATE vault_metadata
 		SET
@@ -553,7 +641,7 @@ func (r *Repository) UpdateCredentialsAfterRecovery(
 			kdf_iterations = ?,
 			kdf_parallelism = ?,
 			updated_at = CURRENT_TIMESTAMP
-		WHERE id = 1
+		WHERE user_id = ?
 	`,
 		metadata.EncryptedMasterKey,
 		metadata.MasterKeyNonce,
@@ -562,6 +650,7 @@ func (r *Repository) UpdateCredentialsAfterRecovery(
 		metadata.KDFMemory,
 		metadata.KDFIterations,
 		metadata.KDFParallelism,
+		userID,
 	)
 	if err != nil {
 		return fmt.Errorf("update recovered Vault metadata: %w", err)
@@ -571,16 +660,18 @@ func (r *Repository) UpdateCredentialsAfterRecovery(
 	if err != nil {
 		return fmt.Errorf("check Vault metadata update: %w", err)
 	}
+
 	if rows != 1 {
 		return ErrNotInitialized
 	}
 
-	// 3. Revoke every existing session.
+	// 3. Revoke all sessions belonging to this user.
 	_, err = tx.ExecContext(ctx, `
 		UPDATE sessions
 		SET revoked_at = CURRENT_TIMESTAMP
-		WHERE revoked_at IS NULL
-	`)
+		WHERE user_id = ?
+			AND revoked_at IS NULL
+	`, userID)
 	if err != nil {
 		return fmt.Errorf("revoke sessions after recovery: %w", err)
 	}

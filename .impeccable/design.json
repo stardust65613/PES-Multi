@@ -1,0 +1,578 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-23T14:26:39.378Z",
+  "title": "Design System: PES — Quiet archive",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral-bg",
+        "displayName": "Paper ground",
+        "canonical": "#f3efe4",
+        "tonalRamp": [
+          "#2e2a1e",
+          "#53492c",
+          "#7f6c38",
+          "#a9904b",
+          "#c0ab72",
+          "#d3c49c",
+          "#e3dcca",
+          "#f5f4f0"
+        ]
+      },
+      "paper-deep": {
+        "role": "neutral-bg-deep",
+        "displayName": "Tonal paper layer",
+        "canonical": "#e9e2d1",
+        "tonalRamp": [
+          "#2e291f",
+          "#52472e",
+          "#7c693b",
+          "#a68c4f",
+          "#bda875",
+          "#d1c29e",
+          "#e2dbcb",
+          "#f5f3f0"
+        ]
+      },
+      "surface": {
+        "role": "neutral-surface",
+        "displayName": "Panel and card surface",
+        "canonical": "#fbf8f0",
+        "tonalRamp": [
+          "#322c1a",
+          "#5d4d22",
+          "#917427",
+          "#c19b34",
+          "#d4b45e",
+          "#e1ca8e",
+          "#e9dfc3",
+          "#f6f4ee"
+        ]
+      },
+      "surface-raised": {
+        "role": "neutral-raised",
+        "displayName": "Raised controls and dialog surface",
+        "canonical": "#fffdf7",
+        "tonalRamp": [
+          "#3b3111",
+          "#73590d",
+          "#b88a00",
+          "#f5b800",
+          "#ffcc33",
+          "#ffdb70",
+          "#f7e7b6",
+          "#f9f6eb"
+        ]
+      },
+      "surface-muted": {
+        "role": "neutral-muted",
+        "displayName": "Table heads and inset boxes",
+        "canonical": "#eee8da",
+        "tonalRamp": [
+          "#2e291e",
+          "#53472d",
+          "#7e693a",
+          "#a88d4d",
+          "#bfa873",
+          "#d2c29d",
+          "#e2dbca",
+          "#f5f3f0"
+        ]
+      },
+      "ink": {
+        "role": "neutral-ink",
+        "displayName": "Primary ink",
+        "canonical": "#1d1b16",
+        "tonalRamp": [
+          "#292723",
+          "#474339",
+          "#68614f",
+          "#8b826a",
+          "#a79f8b",
+          "#c1bcae",
+          "#dbd8d2",
+          "#f3f3f1"
+        ]
+      },
+      "ink-soft": {
+        "role": "neutral-ink-soft",
+        "displayName": "Secondary ink",
+        "canonical": "#3c382f",
+        "tonalRamp": [
+          "#292724",
+          "#46423a",
+          "#676051",
+          "#89806c",
+          "#a59e8d",
+          "#c0bbaf",
+          "#dad8d2",
+          "#f3f3f1"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral-ink-muted",
+        "displayName": "Metadata ink",
+        "canonical": "#625d52",
+        "tonalRamp": [
+          "#282724",
+          "#44413b",
+          "#645f54",
+          "#857e70",
+          "#a29c90",
+          "#bebab1",
+          "#d9d7d3",
+          "#f3f2f2"
+        ]
+      },
+      "ink-faint": {
+        "role": "neutral-ink-faint",
+        "displayName": "Placeholder ink",
+        "canonical": "#6f695c",
+        "tonalRamp": [
+          "#282724",
+          "#45423b",
+          "#645f53",
+          "#867f6f",
+          "#a39d8f",
+          "#bebab1",
+          "#d9d7d3",
+          "#f3f2f2"
+        ]
+      },
+      "line": {
+        "role": "neutral-line",
+        "displayName": "Hairline rules",
+        "canonical": "#d5cbb8",
+        "tonalRamp": [
+          "#2c2821",
+          "#4d4433",
+          "#736344",
+          "#9a845b",
+          "#b3a17f",
+          "#cabda5",
+          "#dfd9ce",
+          "#f4f3f0"
+        ]
+      },
+      "line-strong": {
+        "role": "neutral-line-strong",
+        "displayName": "Field and control borders",
+        "canonical": "#b6aa91",
+        "tonalRamp": [
+          "#2b2822",
+          "#4a4335",
+          "#6e6249",
+          "#938362",
+          "#aea084",
+          "#c6bda9",
+          "#ddd9d0",
+          "#f4f3f1"
+        ]
+      },
+      "moss": {
+        "role": "primary",
+        "displayName": "Primary action and healthy state",
+        "canonical": "#2f4a3b",
+        "tonalRamp": [
+          "#222b26",
+          "#344b3e",
+          "#47705a",
+          "#5f9677",
+          "#82b096",
+          "#a8c8b6",
+          "#cfddd5",
+          "#f1f4f2"
+        ]
+      },
+      "moss-deep": {
+        "role": "primary-deep",
+        "displayName": "Admin rail and hover",
+        "canonical": "#1c3025",
+        "tonalRamp": [
+          "#212c26",
+          "#324d3e",
+          "#447459",
+          "#5a9b77",
+          "#7eb496",
+          "#a5cab6",
+          "#cedfd5",
+          "#f0f4f2"
+        ]
+      },
+      "moss-soft": {
+        "role": "primary-soft",
+        "displayName": "Healthy state background",
+        "canonical": "#e2e9e1",
+        "tonalRamp": [
+          "#242923",
+          "#3a4838",
+          "#516a4e",
+          "#6c8d68",
+          "#8da989",
+          "#afc3ad",
+          "#d2dbd1",
+          "#f1f3f1"
+        ]
+      },
+      "oxblood": {
+        "role": "secondary",
+        "displayName": "Destructive and disabled state",
+        "canonical": "#7c2f2a",
+        "tonalRamp": [
+          "#311d1c",
+          "#592a27",
+          "#89342e",
+          "#b7453e",
+          "#cb6d67",
+          "#db9994",
+          "#e6c8c6",
+          "#f6efef"
+        ]
+      },
+      "oxblood-deep": {
+        "role": "secondary-deep",
+        "displayName": "Destructive hover",
+        "canonical": "#64231f",
+        "tonalRamp": [
+          "#311c1b",
+          "#5b2825",
+          "#8c312b",
+          "#bb413a",
+          "#cf6a63",
+          "#dd9692",
+          "#e7c7c5",
+          "#f6efef"
+        ]
+      },
+      "oxblood-soft": {
+        "role": "secondary-soft",
+        "displayName": "Destructive background",
+        "canonical": "#f4e4e1",
+        "tonalRamp": [
+          "#30201d",
+          "#573028",
+          "#863f31",
+          "#b35442",
+          "#c8796a",
+          "#d9a197",
+          "#e5ccc7",
+          "#f5f0ef"
+        ]
+      },
+      "brass": {
+        "role": "tertiary",
+        "displayName": "Administrative accent",
+        "canonical": "#7a5a26",
+        "tonalRamp": [
+          "#31291b",
+          "#5b4625",
+          "#8c672c",
+          "#bb8a3a",
+          "#cfa663",
+          "#ddc192",
+          "#e7dac5",
+          "#f6f3ef"
+        ]
+      },
+      "brass-soft": {
+        "role": "tertiary-soft",
+        "displayName": "Administrative background",
+        "canonical": "#f2e8d3",
+        "tonalRamp": [
+          "#322a1b",
+          "#5b4a24",
+          "#8e6e2a",
+          "#bd9238",
+          "#d0ad62",
+          "#dec591",
+          "#e8dcc4",
+          "#f6f4ee"
+        ]
+      },
+      "amber": {
+        "role": "caution",
+        "displayName": "Pending and warning state",
+        "canonical": "#855515",
+        "tonalRamp": [
+          "#362817",
+          "#65451b",
+          "#9f6519",
+          "#d38721",
+          "#e3a44f",
+          "#ecbf84",
+          "#eedabe",
+          "#f7f3ed"
+        ]
+      },
+      "amber-soft": {
+        "role": "caution-soft",
+        "displayName": "Warning background",
+        "canonical": "#f6ead6",
+        "tonalRamp": [
+          "#342a19",
+          "#60481f",
+          "#976a21",
+          "#c98e2c",
+          "#daa958",
+          "#e5c38a",
+          "#ebdbc1",
+          "#f7f3ee"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Page titles in Literata across both sites."
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Panel and section titles in Literata."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "UI reading copy and ledger cells in Archivo."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Uppercase field labels, column heads, stamps, and rail metadata; never below 12px."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "IDs, tokens, and one-time secrets in the system monospace stack."
+      }
+    },
+    "shadows": [
+      {
+        "name": "paper-shadow",
+        "value": "0 1px 2px rgba(29, 27, 22, 0.06), 0 10px 30px -18px rgba(29, 27, 22, 0.34)",
+        "purpose": "Panels and auth cards lifted subtly from the paper ground."
+      },
+      {
+        "name": "focus-ring",
+        "value": "0 0 0 2px #f3efe4, 0 0 0 4px #2f4a3b",
+        "purpose": "Visible keyboard focus halo on light surfaces."
+      },
+      {
+        "name": "rail-focus-ring",
+        "value": "0 0 0 2px #1c3025, 0 0 0 4px #c9a66b",
+        "purpose": "Visible keyboard focus halo on the dark Admin rail."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Entrance and press movement."
+      },
+      {
+        "name": "control-fast",
+        "value": "160ms ease",
+        "purpose": "Button, input, and hover feedback."
+      },
+      {
+        "name": "row-subtle",
+        "value": "140ms ease",
+        "purpose": "Ledger row and link hover tint."
+      },
+      {
+        "name": "view-enter",
+        "value": "320ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Page view entrance."
+      },
+      {
+        "name": "card-rise",
+        "value": "420ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Auth card entrance."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0.01ms",
+        "purpose": "All animation and transition durations collapse under prefers-reduced-motion: reduce."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "rail-collapse",
+        "value": "900px"
+      },
+      {
+        "name": "auth-stack",
+        "value": "860px"
+      },
+      {
+        "name": "files-mobile-pad",
+        "value": "720px"
+      },
+      {
+        "name": "forms-stack",
+        "value": "620px"
+      },
+      {
+        "name": "compact-actions",
+        "value": "560px"
+      }
+    ],
+    "layout": {
+      "userSidebar": "232px",
+      "adminRail": "240px",
+      "topbarHeight": "64px",
+      "contentMaxAuth": "440px",
+      "pageLedeMeasure": "58ch",
+      "panelPadding": "20px",
+      "tableCellPadding": "12px 14px"
+    },
+    "shapes": {
+      "radiusSm": "2px",
+      "radiusMd": "4px",
+      "border": "1px solid #d5cbb8",
+      "strongBorder": "1px solid #b6aa91",
+      "stamp": "square-cornered bordered uppercase label"
+    },
+    "namedRules": [
+      {
+        "name": "The Paper-and-Ink Rule",
+        "body": "Structure comes from typography, spacing, and hairline rules on warm paper; never use photographic backgrounds, neon gradients, or glass effects to create hierarchy.",
+        "section": "colors"
+      },
+      {
+        "name": "The State-Color Rule",
+        "body": "Color accents encode role or state: moss for healthy/primary, amber for pending/caution, oxblood for destructive/disabled, brass for administrative/archival. Never use accent color decoratively on neutral content.",
+        "section": "colors"
+      },
+      {
+        "name": "The Sheet-on-Paper Rule",
+        "body": "Surfaces may lift subtly from the page; they must not stack layered floating cards or use large drop shadows. Use spacing and hairline rules before adding another container.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Stamp Rule",
+        "body": "Status is always expressed as an inline, bordered uppercase stamp (ACTIVE, PENDING, DISABLED, ADMIN, USER, OUTSTANDING, REVOKED, REDEEMED) with a state-tinted background, never as a colored dot alone.",
+        "section": "shapes"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary action in moss with raised-white text; used for sign-in, upload, create, and issue invitation.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Upload file</button>",
+      "css": "button-primary: {\n  html: '<button class=\"ds-btn ds-btn-primary\">Upload file</button>',\n  css: '.ds-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:38px; padding:8px 14px; border:1px solid #b6aa91; border-radius:2px; background:#fffdf7; color:#1d1b16; font-family:Archivo, sans-serif; font-size:0.84rem; font-weight:600; line-height:1.2; cursor:pointer; transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease; } .ds-btn:hover { background:#eee8da; border-color:#6f695c; } .ds-btn:active { transform:translateY(1px); } .ds-btn:focus-visible { outline:none; box-shadow:0 0 0 2px #f3efe4, 0 0 0 4px #2f4a3b; } .ds-btn-primary { background:#2f4a3b; border-color:#2f4a3b; color:#fffdf7; } .ds-btn-primary:hover { background:#1c3025; border-color:#1c3025; color:#fffdf7; } .ds-btn:disabled { opacity:0.55; cursor:not-allowed; }'\n}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Quiet bordered action on raised paper; used for secondary actions such as Edit, Download, and Refresh.",
+      "html": "<button class=\"ds-btn\">Download</button>",
+      "css": "button-primary: {\n  html: '<button class=\"ds-btn ds-btn-primary\">Upload file</button>',\n  css: '.ds-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:38px; padding:8px 14px; border:1px solid #b6aa91; border-radius:2px; background:#fffdf7; color:#1d1b16; font-family:Archivo, sans-serif; font-size:0.84rem; font-weight:600; line-height:1.2; cursor:pointer; transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease; } .ds-btn:hover { background:#eee8da; border-color:#6f695c; } .ds-btn:active { transform:translateY(1px); } .ds-btn:focus-visible { outline:none; box-shadow:0 0 0 2px #f3efe4, 0 0 0 4px #2f4a3b; } .ds-btn-primary { background:#2f4a3b; border-color:#2f4a3b; color:#fffdf7; } .ds-btn-primary:hover { background:#1c3025; border-color:#1c3025; color:#fffdf7; } .ds-btn:disabled { opacity:0.55; cursor:not-allowed; }'\n}"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Oxblood action for destructive account/file operations; outline variant is used inside ledgers.",
+      "html": "<button class=\"ds-btn ds-btn-danger\">Delete</button>",
+      "css": "button-primary: {\n  html: '<button class=\"ds-btn ds-btn-primary\">Upload file</button>',\n  css: '.ds-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:38px; padding:8px 14px; border:1px solid #b6aa91; border-radius:2px; background:#fffdf7; color:#1d1b16; font-family:Archivo, sans-serif; font-size:0.84rem; font-weight:600; line-height:1.2; cursor:pointer; transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease; } .ds-btn:hover { background:#eee8da; border-color:#6f695c; } .ds-btn:active { transform:translateY(1px); } .ds-btn:focus-visible { outline:none; box-shadow:0 0 0 2px #f3efe4, 0 0 0 4px #2f4a3b; } .ds-btn-primary { background:#2f4a3b; border-color:#2f4a3b; color:#fffdf7; } .ds-btn-primary:hover { background:#1c3025; border-color:#1c3025; color:#fffdf7; } .ds-btn:disabled { opacity:0.55; cursor:not-allowed; }'\n} .ds-btn-danger { background:#7c2f2a; border-color:#7c2f2a; color:#fffdf7; } .ds-btn-danger:hover { background:#64231f; border-color:#64231f; color:#fffdf7; } .ds-btn-outline-danger { background:#fffdf7; border-color:#7c2f2a; color:#7c2f2a; } .ds-btn-outline-danger:hover { background:#f4e4e1; border-color:#64231f; color:#64231f; }"
+    },
+    {
+      "name": "Form Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Ruled-paper input with AA-safe placeholder, moss focus halo, and disabled state.",
+      "html": "<label style=\"display:flex;flex-direction:column;gap:6px;font-family:Archivo,sans-serif;font-size:0.78rem;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:#3c382f;\">Username<input class=\"ds-input\" placeholder=\"Enter username\" /></label>",
+      "css": ".ds-input { width:100%; box-sizing:border-box; min-height:42px; padding:9px 12px; border:1px solid #b6aa91; border-radius:2px; background:#fffdf7; color:#1d1b16; font-family:Archivo, sans-serif; font-size:0.9375rem; } .ds-input::placeholder { color:#6f695c; } .ds-input:hover { border-color:#6f695c; } .ds-input:focus { outline:none; border-color:#2f4a3b; box-shadow:0 0 0 3px rgba(47, 74, 59, 0.16); } .ds-input:disabled { opacity:0.55; cursor:not-allowed; }"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Paper surface with hairline border, 4px radius, and ambient paper shadow.",
+      "html": "<section class=\"ds-panel\"><h2 class=\"ds-panel-title\">Vault folio</h2><p class=\"ds-panel-copy\">Your Master Key is held in memory for this session.</p></section>",
+      "css": ".ds-panel { box-sizing:border-box; padding:20px; background:#fbf8f0; border:1px solid #d5cbb8; border-radius:4px; box-shadow:0 1px 2px rgba(29,27,22,0.06), 0 10px 30px -18px rgba(29,27,22,0.34); color:#1d1b16; } .ds-panel-title { margin:0 0 8px; font-family:Literata, Georgia, serif; font-size:1.15rem; font-weight:600; } .ds-panel-copy { margin:0; font-family:Archivo, sans-serif; font-size:0.9375rem; line-height:1.5; color:#625d52; }"
+    },
+    {
+      "name": "Status Stamp",
+      "kind": "chip",
+      "refersTo": "stamp",
+      "description": "Uppercase bordered state stamp; variants tint by state (active, pending, disabled, admin).",
+      "html": "<span class=\"ds-stamp ds-stamp-active\">Active</span>",
+      "css": ".ds-stamp { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border:1px solid currentColor; border-radius:2px; font-family:Archivo, sans-serif; font-size:0.75rem; font-weight:700; letter-spacing:0.09em; text-transform:uppercase; line-height:1.5; white-space:nowrap; color:#625d52; background:#eee8da; } .ds-stamp-active { color:#2f4a3b; background:#e2e9e1; } .ds-stamp-pending { color:#855515; background:#f6ead6; } .ds-stamp-disabled { color:#7c2f2a; background:#f4e4e1; } .ds-stamp-admin { color:#7a5a26; background:#f2e8d3; }"
+    },
+    {
+      "name": "Ledger Table",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Ruled ledger for accounts, audit events, files, and folders; uppercase monospace-free headers and hairline rows.",
+      "html": "<div class=\"ds-table-wrap\"><table class=\"ds-ledger\"><thead><tr><th>Username</th><th>Role</th><th>Status</th></tr></thead><tbody><tr><td class=\"ds-primary\">archivist</td><td>Admin</td><td><span class=\"ds-stamp ds-stamp-active\">Active</span></td></tr></tbody></table></div>",
+      "css": ".ds-table-wrap { width:100%; overflow-x:auto; background:#fbf8f0; border:1px solid #d5cbb8; border-radius:4px; } .ds-ledger { width:100%; border-collapse:collapse; font-family:Archivo, sans-serif; font-size:0.86rem; color:#1d1b16; } .ds-ledger th, .ds-ledger td { padding:12px 14px; text-align:left; vertical-align:top; border-bottom:1px solid #d5cbb8; } .ds-ledger th { font-size:0.75rem; font-weight:600; letter-spacing:0.08em; text-transform:uppercase; color:#625d52; background:#eee8da; white-space:nowrap; border-top:1px solid #d5cbb8; } .ds-ledger tbody tr:last-child td { border-bottom:0; } .ds-ledger tbody tr:hover { background:rgba(238,232,218,0.55); } .ds-primary { font-weight:600; } .ds-stamp { display:inline-flex; padding:2px 8px; border:1px solid currentColor; border-radius:2px; font-size:0.75rem; font-weight:700; letter-spacing:0.09em; text-transform:uppercase; color:#2f4a3b; background:#e2e9e1; }"
+    },
+    {
+      "name": "One-Time Secret Box",
+      "kind": "custom",
+      "refersTo": "panel",
+      "description": "Monospace secret box for Recovery Keys and invitation tokens with copy feedback and required saved confirmation.",
+      "html": "<div class=\"ds-secret-panel\"><div class=\"ds-secret-box\" id=\"secret\">PES-RECOVERY-KEY-EXAMPLE</div><div class=\"ds-secret-actions\"><button class=\"ds-secret-btn\">Copy Recovery Key</button><button class=\"ds-secret-saved\">I have saved this</button></div></div>",
+      "css": ".ds-secret-panel { box-sizing:border-box; padding:18px; border:1px solid #7a5a26; border-radius:4px; background:#fbf8f0; font-family:Archivo, sans-serif; } .ds-secret-box { padding:14px; background:#eee8da; border:1px solid #b6aa91; border-radius:2px; font-family:ui-monospace, Menlo, Consolas, monospace; font-size:0.82rem; line-height:1.6; color:#1d1b16; word-break:break-all; user-select:all; } .ds-secret-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; } .ds-secret-btn, .ds-secret-saved { min-height:38px; padding:8px 14px; border:1px solid #b6aa91; border-radius:2px; background:#fffdf7; color:#1d1b16; font-weight:600; cursor:pointer; } .ds-secret-btn:hover { background:#eee8da; } .ds-secret-btn:focus-visible, .ds-secret-saved:focus-visible { outline:none; box-shadow:0 0 0 2px #f3efe4, 0 0 0 4px #2f4a3b; } .ds-secret-saved { background:#2f4a3b; border-color:#2f4a3b; color:#fffdf7; }"
+    },
+    {
+      "name": "Admin Rail Link",
+      "kind": "nav",
+      "refersTo": "button-secondary",
+      "description": "Deep pine navigation link with full brass hairline border and tinted fill when active.",
+      "html": "<nav class=\"ds-rail\"><a class=\"ds-rail-link ds-rail-link-active\" href=\"#\">Overview</a><a class=\"ds-rail-link\" href=\"#\">Accounts</a></nav>",
+      "css": ".ds-rail { box-sizing:border-box; width:240px; padding:14px 10px; background:#1c3025; display:flex; flex-direction:column; gap:2px; font-family:Archivo, sans-serif; } .ds-rail-link { display:flex; align-items:center; gap:11px; padding:10px 12px; border:1px solid transparent; border-radius:2px; color:#c2ccbe; font-size:0.88rem; font-weight:500; text-decoration:none; } .ds-rail-link:hover { background:rgba(243,239,228,0.08); color:#fffdf7; } .ds-rail-link-active { background:rgba(243,239,228,0.12); border-color:#c9a66b; color:#fffdf7; font-weight:600; } .ds-rail-link:focus-visible { outline:none; box-shadow:0 0 0 2px #1c3025, 0 0 0 4px #c9a66b; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Quiet archive",
+    "overview": "PES is a private, LAN-hosted archive, not a cloud dashboard. The interface is built from paper, ink, ruled ledgers, and stamp-like state markers so that people can read the state of an encrypted Vault or an account record at a glance. The user site is calm and personal: a light paper shell with a moss identity and generous reading rhythm. The Admin site is the darker, denser ledger side: an ink-pine rail with brass accents and an ivory working surface, governing accounts without ever implying access to private files or keys.\n\nThe visual direction is pinned by the product brief. It rejects neon security tropes, glassmorphism, floating gradient blobs, oversized rounded cards, and generic SaaS dashboard grids. Warm ivory is deliberate: the paper ground is part of the archive metaphor, and the contrast checker's generic cream-palette warning is waived for this brief as long as every text token clears WCAG AA contrast. Typography carries the hierarchy; borders and spacing carry structure; color is reserved for state and role.",
+    "keyCharacteristics": [
+      "Warm ivory paper ground with lifted near-white reading surfaces and hairline rules.",
+      "Deep moss for primary actions and user navigation; dark pine for the Admin rail; oxblood for destructive/disabled states; brass for administrative and archival accents.",
+      "Literata editorial serif for display and section titles; Archivo sans for body and controls; monospace only for IDs, timestamps/tokens, and technical data.",
+      "Ruled ledger tables with uppercase column heads replace generic card grids for tabular data.",
+      "Square-edged stamp badges carry account, Vault, session, and invitation states.",
+      "One-time secrets (Recovery Keys and invitation tokens) are surfaced once in a dedicated secret box, with copy and saved-confirmation controls, then removed from UI state."
+    ],
+    "rules": [
+      {
+        "name": "The Paper-and-Ink Rule",
+        "body": "Structure comes from typography, spacing, and hairline rules on warm paper; never use photographic backgrounds, neon gradients, or glass effects to create hierarchy.",
+        "section": "colors"
+      },
+      {
+        "name": "The State-Color Rule",
+        "body": "Color accents encode role or state: moss for healthy/primary, amber for pending/caution, oxblood for destructive/disabled, brass for administrative/archival. Never use accent color decoratively on neutral content.",
+        "section": "colors"
+      },
+      {
+        "name": "The Sheet-on-Paper Rule",
+        "body": "Surfaces may lift subtly from the page; they must not stack layered floating cards or use large drop shadows. Use spacing and hairline rules before adding another container.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Stamp Rule",
+        "body": "Status is always expressed as an inline, bordered uppercase stamp (ACTIVE, PENDING, DISABLED, ADMIN, USER, OUTSTANDING, REVOKED, REDEEMED) with a state-tinted background, never as a colored dot alone.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do use the paper/ink/moss/oxblood/brass tokens from frontend/shared/archive.css; add new values as tokens, not one-off hex codes.",
+      "Do keep the Admin rail deep pine and denser than the user site; preserve the shared stamp, button, field, and ledger language across both.",
+      "Do reserve monospace and secret boxes for keys, tokens, IDs, and technical metadata; clear one-time secrets immediately after explicit dismissal.",
+      "Do keep functional text at 0.75rem (12px) or larger and verify contrast reaches WCAG AA on the actual surface.",
+      "Do use ledger tables for tabular data and .table-wrap for horizontal scroll; give mobile list panels inset padding.",
+      "Do maintain keyboard focus rings, semantic labels, role=\"alert\"/role=\"status\" feedback, and reduced-motion handling."
+    ],
+    "donts": [
+      "Don't replace the warm ivory paper ground with generic white, glass gradients, or neon security styling; the warm-off-white detector warning is an accepted brief-pinned exception, not a call to change the palette.",
+      "Don't add kicker/eyebrow labels above headings, side-tab borders on navigation, or decorative glyph icons; use the authored stroke icon set.",
+      "Don't use rounded pill badges, large 12px+ radii, or card grids for ledger data.",
+      "Don't surface Recovery Keys, invitation tokens, passwords, or private file metadata anywhere outside their explicit one-time UI and safe API fields.",
+      "Don't let the Admin interface imply access to another user's Vault, files, or keys."
+    ]
+  }
+}

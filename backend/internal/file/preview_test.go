@@ -310,7 +310,7 @@ func TestService_PreviewVaultLocked(t *testing.T) {
 		[]byte("private content"),
 	)
 
-	service.vault.Lock()
+	service.vault.LockUser("user-001")
 
 	preview, err := service.Preview(
 		context.Background(),

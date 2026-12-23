@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 
-	pescrypto "pes/backend/internal/crypto"
 	"pes/backend/internal/vault"
 
 	"github.com/google/uuid"
@@ -93,101 +92,25 @@ func (s *Service) Setup(
 		return nil, ErrAlreadyInitialized
 	}
 
-	params := pescrypto.DefaultArgon2Params()
-
-	// 1. Generate a dedicated password verifier salt.
-	passwordSalt, err := pescrypto.GeneratePasswordSalt()
+	// Generate independent credentials, Master Key, Vault wrapping,
+	// and recovery material for the administrator.
+	material, err := generateNewAccountMaterial(input.Password)
 	if err != nil {
-		return nil, fmt.Errorf("generate password salt: %w", err)
+		return nil, fmt.Errorf("prepare administrator credentials: %w", err)
 	}
-	defer clearBytes(passwordSalt)
+	defer material.ClearKeys()
 
-	// 2. Hash the administrator password.
-	passwordHash, err := pescrypto.HashPassword(
-		[]byte(input.Password),
-		passwordSalt,
-		params,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("hash password: %w", err)
-	}
-
-	// 3. Generate an independent salt for KEK derivation.
-	kdfSalt, err := pescrypto.GenerateSalt()
-	if err != nil {
-		return nil, fmt.Errorf("generate KEK salt: %w", err)
-	}
-	defer clearBytes(kdfSalt)
-
-	// 4. Derive the KEK from the password.
-	kek, err := pescrypto.DeriveKEK(
-		[]byte(input.Password),
-		kdfSalt,
-		params,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("derive KEK: %w", err)
-	}
-	defer clearBytes(kek)
-
-	// 5. Generate the Master Key.
-	masterKey, err := pescrypto.GenerateMasterKey()
-	if err != nil {
-		return nil, fmt.Errorf("generate Master Key: %w", err)
-	}
-	defer clearBytes(masterKey)
-
-	// 6. Wrap the Master Key using the password-derived KEK.
-	encryptedMasterKey, masterKeyNonce, err :=
-		pescrypto.WrapMasterKey(masterKey, kek)
-	if err != nil {
-		return nil, fmt.Errorf("wrap Master Key: %w", err)
-	}
-
-	// 7. Generate an independent Recovery Key.
-	recoveryKey, err := pescrypto.GenerateRecoveryKey()
-	if err != nil {
-		return nil, fmt.Errorf("generate Recovery Key: %w", err)
-	}
-
-	// 8. Wrap the same Master Key using a recovery-derived KEK.
-	recoveryCiphertext, recoveryNonce, recoverySalt, err :=
-		pescrypto.WrapMasterKeyForRecovery(
-			masterKey,
-			recoveryKey,
-			params,
-		)
-	if err != nil {
-		return nil, fmt.Errorf("wrap Master Key for recovery: %w", err)
-	}
-	defer clearBytes(recoverySalt)
-
-	// 9. Prepare database records.
+	// Prepare database records.
 	user := User{
 		ID:           uuid.NewString(),
 		Username:     username,
-		PasswordHash: passwordHash,
-		PasswordSalt: passwordSalt,
+		PasswordHash: material.PasswordHash,
+		PasswordSalt: material.PasswordSalt,
 	}
 
-	metadata := VaultMetadata{
-		EncryptedMasterKey:         encryptedMasterKey,
-		MasterKeyNonce:             masterKeyNonce,
-		KDFAlgorithm:               pescrypto.KDFAlgorithmArgon2id,
-		KDFSalt:                    kdfSalt,
-		KDFMemory:                  params.Memory,
-		KDFIterations:              params.Iterations,
-		KDFParallelism:             params.Parallelism,
-		KeyVersion:                 1,
-		RecoveryEncryptedMasterKey: recoveryCiphertext,
-		RecoveryNonce:              recoveryNonce,
-		RecoverySalt:               recoverySalt,
-		RecoveryKDFMemory:          params.Memory,
-		RecoveryKDFIterations:      params.Iterations,
-		RecoveryKDFParallelism:     params.Parallelism,
-	}
+	metadata := material.Vault
 
-	// 10. Persist administrator and Vault metadata atomically.
+	// Persist administrator and Vault metadata atomically.
 	if err := s.repo.CreateInitialAdmin(ctx, user, metadata); err != nil {
 		if errors.Is(err, ErrAlreadyInitialized) {
 			return nil, ErrAlreadyInitialized
@@ -196,17 +119,10 @@ func (s *Service) Setup(
 		return nil, fmt.Errorf("save initial administrator: %w", err)
 	}
 
-	// 11. Unlock the Vault only after the database transaction succeeds.
-	// if err := s.vault.Unlock(masterKey); err != nil {
-	// The database is initialized at this point.
-	// Do not silently create another Master Key.
-	//return nil, fmt.Errorf("unlock Vault after setup: %w", err)
-	//}
-
-	// 12. Return the Recovery Key once.
+	// Return the Recovery Key once.
 	return &SetupResult{
 		Username:    username,
-		RecoveryKey: recoveryKey,
+		RecoveryKey: material.RecoveryKey,
 	}, nil
 }
 

@@ -12,3 +12,8 @@ export interface UploadResponse {
   file_id: string
   message: string
 }
+
+export interface UpdateFileRequest {
+  name?: string
+  folder_id?: number | null
+}

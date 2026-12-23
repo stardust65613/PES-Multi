@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 )
 
 var (
@@ -52,6 +54,44 @@ type CreateInput struct {
 	DEKNonce       []byte
 	FormatVersion  uint16
 	DEKWrapVersion uint16
+}
+
+// UpdateFileInput contains the metadata fields that an owner may change.
+type UpdateFileInput struct {
+	UserID    string
+	FileID    string
+	Name      *string
+	SetFolder bool
+	FolderID  *int64
+}
+
+// ValidateFolderOwnership checks whether a folder belongs to the specified user.
+func (r *Repository) ValidateFolderOwnership(
+	ctx context.Context,
+	userID string,
+	folderID int64,
+) error {
+	if userID == "" || folderID <= 0 {
+		return ErrFolderNotFound
+	}
+
+	var id int64
+
+	err := r.db.QueryRowContext(ctx, `
+		SELECT id
+		FROM folders
+		WHERE id = ?
+		  AND user_id = ?
+	`, folderID, userID).Scan(&id)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrFolderNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("validate folder ownership: %w", err)
+	}
+
+	return nil
 }
 
 // Create persists metadata after the encrypted object has been stored.
@@ -239,4 +279,104 @@ func (r *Repository) DeleteByFileID(
 	}
 
 	return nil
+}
+
+// UpdateFile updates the name and/or parent folder of a file owned by userID.
+// Ownership is never changed by this operation.
+func (r *Repository) UpdateFile(
+	ctx context.Context,
+	input UpdateFileInput,
+) (*FileMetadata, error) {
+	if input.UserID == "" ||
+		input.FileID == "" ||
+		(input.Name == nil && !input.SetFolder) {
+		return nil, ErrInvalidFileMetadata
+	}
+
+	if input.Name != nil {
+		trimmed := strings.TrimSpace(*input.Name)
+		if !validateFileName(trimmed) {
+			return nil, ErrInvalidFileMetadata
+		}
+		*input.Name = trimmed
+	}
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin update file transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	var fileRowID int64
+	err = tx.QueryRowContext(ctx, `
+		SELECT id
+		FROM files
+		WHERE file_id = ? AND user_id = ?
+	`, input.FileID, input.UserID).Scan(&fileRowID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrFileNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("check file ownership: %w", err)
+	}
+
+	var folderID any
+	if input.SetFolder && input.FolderID != nil {
+		if *input.FolderID <= 0 {
+			return nil, ErrInvalidFileMetadata
+		}
+
+		var id int64
+		err := tx.QueryRowContext(ctx, `
+			SELECT id
+			FROM folders
+			WHERE id = ? AND user_id = ?
+		`, *input.FolderID, input.UserID).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrFolderNotFound
+		}
+		if err != nil {
+			return nil, fmt.Errorf("check destination folder ownership: %w", err)
+		}
+		folderID = id
+	}
+
+	switch {
+	case input.Name != nil && input.SetFolder:
+		_, err = tx.ExecContext(ctx, `
+			UPDATE files
+			SET original_name = ?, folder_id = ?, updated_at = CURRENT_TIMESTAMP
+			WHERE id = ? AND user_id = ?
+		`, *input.Name, folderID, fileRowID, input.UserID)
+	case input.Name != nil:
+		_, err = tx.ExecContext(ctx, `
+			UPDATE files
+			SET original_name = ?, updated_at = CURRENT_TIMESTAMP
+			WHERE id = ? AND user_id = ?
+		`, *input.Name, fileRowID, input.UserID)
+	default:
+		_, err = tx.ExecContext(ctx, `
+			UPDATE files
+			SET folder_id = ?, updated_at = CURRENT_TIMESTAMP
+			WHERE id = ? AND user_id = ?
+		`, folderID, fileRowID, input.UserID)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("update file metadata: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit update file: %w", err)
+	}
+
+	return r.GetMetadataByFileID(ctx, input.UserID, input.FileID)
+}
+
+func validateFileName(name string) bool {
+	return name != "" &&
+		name != "." &&
+		name != ".." &&
+		utf8.ValidString(name) &&
+		utf8.RuneCountInString(name) <= 255 &&
+		!strings.ContainsAny(name, "/\\\x00\r\n")
 }

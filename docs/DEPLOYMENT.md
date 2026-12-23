@@ -30,7 +30,11 @@ From the repository root:
 cp .env.example .env
 ```
 
-Edit `.env` and set required values. The authoritative list of variable names is `.env.example` and the Compose/application configuration.
+Edit `.env` and set required values. The authoritative list of variable names is `.env.example` and the Compose/application configuration. Key host settings:
+
+- `PES_HOST`: base hostname (for example `pes-multi.home.arpa`). Caddy serves the user site at `https://<PES_HOST>` and the Admin site at `https://admin.<PES_HOST>`.
+- `PES_APP_ORIGIN`: full user-site HTTPS origin (for example `https://pes-multi.home.arpa`).
+- `PES_ADMIN_ORIGIN`: optional full Admin-site origin (for example `https://admin.pes-multi.home.arpa`). If left empty, the backend derives `https://admin.<PES_APP_ORIGIN host>` automatically.
 
 Protect the file:
 
@@ -67,7 +71,7 @@ Important:
 - Keep the configured hostname consistent with the certificate and internal DNS/hosts configuration.
 - Ensure the Caddy admin endpoint is not exposed to untrusted LAN clients.
 
-If using an internal hostname, configure local DNS or the client device's hosts file to resolve it to the Linux host's LAN address.
+If using an internal hostname, configure local DNS or the client device's hosts file to resolve both `<PES_HOST>` and `admin.<PES_HOST>` to the Linux host's LAN address. The Admin site keeps its own host-scoped session cookie at its hostname; sign in separately there with the Bootstrap Admin account.
 
 ## 6. Firewall
 

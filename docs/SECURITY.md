@@ -2,20 +2,20 @@
 
 **Project:** Personal Encrypted Storage (PES)  
 **Architecture baseline:** Multi-user MVP  
-**Status:** Target security design with explicit Single-user implementation notes  
-**Authority:** `SPEC.md` is normative for scope and architecture. This document defines the security controls that implement it.
+**Status:** Implemented Multi-user backend controls with explicit target and limitation notes  
+**Authority:** `SPEC.md` is normative for scope and architecture. This document defines the security controls that implement it. `docs/API.md` freezes the routes and behavior currently exposed by the backend.
 
 ---
 
 ## 1. Document status and terminology
 
-This document distinguishes three states:
+This document distinguishes these states:
 
-- **Implemented — Single-user baseline:** behavior present in the current application, but not necessarily isolated per user.
-- **Target — Multi-user MVP:** required behavior from `SPEC.md`; not a claim that it is already implemented.
+- **Implemented — current backend:** behavior present in the current Multi-user backend and covered by tests, including per-user accounts, sessions, Vault metadata and in-memory Vault state, invitations, Admin account controls, password change, owner-scoped files/folders, and role-filtered audit.
+- **Target — Multi-user MVP:** required behavior from `SPEC.md` that is not yet implemented or remains subject to explicit limitations (for example explicit Vault lock/unlock endpoints and Recovery Key rotation).
 - **Required verification:** must be demonstrated by automated tests or deployment checks before release.
 
-The current application is a Single-user baseline. In particular, the current Vault metadata and in-memory Vault Manager are global/singleton. Existing authentication, recovery, and file APIs must not be interpreted as proof of per-user Vault isolation. Multi-user release is blocked until the target controls below are implemented and tested.
+The current backend provides per-user Vault metadata and keyed in-memory Vault state. It does not implement every target item in `SPEC.md`; the frozen backend contract and current limitations are documented in `docs/API.md`.
 
 ## 2. Security objectives
 
@@ -171,15 +171,16 @@ These are initial values and must be benchmarked on the target host. Store algor
 8. Commit the account and Vault metadata together; do not mark setup complete on partial failure.
 9. Present the recovery key once and instruct the Admin to store it separately from the server.
 
-### 6.2 Admin-created USER — Target
+### 6.2 Admin-created USER — Implemented flow
 
-1. Admin creates a `PENDING` USER.
-2. Backend generates a high-entropy one-time invitation token with an expiry.
+1. Admin creates a `PENDING` USER through `POST /api/admin/users`. This does not create or return an invitation token.
+2. In a separate request, Admin issues a high-entropy one-time invitation with a 24-hour expiry through `POST /api/admin/users/{userID}/invitations`.
 3. Persist only a cryptographic hash of the token.
-4. Present the raw token to Admin for secure delivery; never log it.
-5. On activation, validate token hash, expiry, unused state, and `PENDING` account status.
-6. Create the user's independent password verifier, random Master Key, Vault KEK wrapping, and recovery material.
-7. Atomically consume the invitation, insert that user's Vault metadata, and set status to `ACTIVE`.
+4. Present the raw token to Admin once for secure delivery; never log it.
+5. Exactly one outstanding invitation may exist per user. An existing outstanding invitation, including an expired one, blocks replacement until explicitly revoked.
+6. On activation, validate token hash, expiry, unredeemed/unrevoked state, and `PENDING` account status.
+7. Prepare the user's independent password verifier, random Master Key, Vault KEK wrapping, and recovery material outside the transaction, then atomically consume the invitation, insert that user's Vault metadata, and set status to `ACTIVE`.
+8. Activation does not create a session or unlock the Vault.
 
 An Admin must never initialize or reuse the Admin's Master Key for another user.
 
@@ -195,7 +196,7 @@ An Admin must never initialize or reuse the Admin's Master Key for another user.
 6. Place the Master Key into that user's Vault Manager entry.
 7. Generate an unpredictable session token, persist only its cryptographic hash, and return it in a secure cookie.
 
-Successful login unlocks only the authenticated user's Vault. The explicit Vault unlock API is used after an idle/manual lock while the session remains authenticated; it must require password re-authentication again. Recovery is a separate account-recovery operation that resets password wrapping, rotates the recovery key, revokes sessions, and requires a fresh login.
+Successful login unlocks only the authenticated user's Vault. An explicit Vault unlock API is a target item and is not currently implemented. Recovery is a separate account-recovery operation that resets password wrapping, revokes sessions, and requires a fresh login. **Current limitation:** recovery preserves the existing recovery metadata/Recovery Key instead of rotating it.
 
 ### 7.2 Session cookie and persistence
 
@@ -213,7 +214,7 @@ Requirements:
 - Use high-entropy unpredictable session tokens.
 - Store only a cryptographic hash of the token.
 - Rotate/regenerate tokens after authentication.
-- Configure expiry; the current Single-user implementation uses a 24-hour session lifetime, while the Multi-user target remains configurable.
+- Configure expiry; the current implementation uses a 24-hour session lifetime, while a configurable lifetime remains a target item.
 - Validate token hash, expiry, revocation, and account status on every authenticated request.
 - Never log session IDs/tokens.
 - State-changing cookie-authenticated requests require CSRF protection.
@@ -234,10 +235,11 @@ Requirements:
 ### 7.4 Logout, password change, and disable
 
 - Logout revokes the current session only; expire its cookie.
-- Password change re-wraps the same Master Key with a new KEK derived from the new password and fresh salt/nonce. Do not re-encrypt file contents or DEKs. Revoke all sessions belonging to that user.
-- Disabling a USER sets `DISABLED`, revokes all their sessions, locks their Vault, blocks future auth/file operations, and retains all data/ciphertext.
-- Re-enable is explicit and requires a fresh login.
-- Bootstrap Admin cannot be disabled/deleted through ordinary user-management operations.
+- Password change requires the current password, re-wraps the same Master Key with a new KEK derived from the new password and fresh salt/nonce, updates the password verifier and Vault metadata atomically, revokes all sessions belonging to that user, locks that user's Vault, expires the current cookie, and records audit metadata without secrets. Do not re-encrypt file contents or DEKs. Recovery metadata is preserved, so the current Recovery Key remains valid.
+- Disabling a USER sets `DISABLED`, revokes all their sessions, locks their Vault, blocks future auth/file operations, records audit metadata, and retains all data/ciphertext. Admin sessions and Vaults are unaffected.
+- Revoking a USER's sessions revokes all sessions for that USER, locks only that USER's Vault, records the count in audit metadata, and does not affect Admin sessions/Vaults.
+- Re-enable is explicit and requires a fresh login; previously revoked sessions are never restored. Re-enabling a disabled pre-activation account returns it to `PENDING` because it has no credentials/Vault.
+- Bootstrap Admin cannot be disabled, session-revoked, or deleted through ordinary user-management operations.
 
 ## 8. Vault state and authorization
 
@@ -331,17 +333,17 @@ The physical object namespace is shared, but object paths are generated by the b
 - Store only protected recovery material and KDF metadata on the server.
 - Recovery accepts the account identifier, recovery key, and new password over HTTPS.
 - Derive the recovery KEK using the user's stored recovery KDF parameters and unwrap the existing Master Key.
-- Derive a new password KEK, re-wrap the same Master Key, update the password verifier, and rotate the recovery key atomically.
-- Show the replacement recovery key once; do not create a session as part of recovery. Revoke all existing sessions and require a fresh login.
+- Derive a new password KEK, re-wrap the same Master Key, update the password verifier, and revoke all existing sessions atomically. **Current limitation:** the recovery metadata and Recovery Key are preserved, so rotation is not implemented.
+- Do not create a session as part of recovery; require a fresh login. The current implementation returns only a success message and does not return a replacement recovery key.
 - Apply rate limiting and `Cache-Control: no-store`; never log the recovery secret.
 - A lost password and current recovery key means the Vault is unrecoverable. There is no Admin reset/bypass.
-- The existing Single-user recovery endpoint/metadata does not establish per-user recovery; Multi-user recovery is not complete until each user's recovery metadata and Vault operations are isolated.
+- Each user's recovery metadata and Vault operations are isolated to that user's `user_id`; recovery cannot unwrap or modify another user's Vault.
 
 ## 11. CSRF, request validation, and HTTP controls
 
-### 11.1 Current Single-user CSRF behavior
+### 11.1 Current CSRF behavior
 
-The current backend middleware uses an Origin-based check for non-GET/HEAD/OPTIONS requests, requires the `X-PES-Request: 1` header, rejects `Sec-Fetch-Site: cross-site`, and compares the request Origin with `PES_APP_ORIGIN`. This is the current implementation behavior, not proof that every future route is correctly wrapped.
+The current backend middleware uses an Origin-based check for non-GET/HEAD/OPTIONS requests, requires the `X-PES-Request: 1` header, rejects `Sec-Fetch-Site: cross-site`, and compares the request Origin against the configured allowed origins: `PES_APP_ORIGIN` and `PES_ADMIN_ORIGIN` (when `PES_ADMIN_ORIGIN` is unset, the backend derives `https://admin.<PES_APP_ORIGIN host>`). This allows the separately hosted Admin site while still rejecting unconfigured origins. This is the current implementation behavior, not proof that every future route is correctly wrapped.
 
 ### 11.2 Target requirements
 
@@ -384,9 +386,15 @@ Backups contain ciphertext plus wrapped key/recovery metadata and must be treate
 
 ## 15. Security event audit
 
-At minimum, audit successful/failed authentication outcomes, setup, invitation create/reissue/activation/failure, password change, recovery, session revocation, account disable/re-enable, Vault lock/unlock, file upload/download/preview/delete, authorization denials, and relevant system actions.
+Target minimum events include successful/failed authentication outcomes, setup, invitation create/reissue/activation/failure, password change, recovery, session revocation, account disable/re-enable, Vault lock/unlock, file upload/download/preview/delete, authorization denials, and relevant system actions. The currently emitted event set is frozen in `docs/API.md` (user/invitation/activation/status/password-change/session-revocation events).
 
-Audit records must not contain secrets or plaintext. Admin may view only the audit fields allowed by policy; audit access must not become a path to private file metadata or content.
+Audit records must not contain secrets or plaintext. `GET /api/audit` enforces the frozen role policy:
+
+- `ADMIN` may view all audit events.
+- `USER` may view only events where that user is `actor_user_id` or `target_user_id`.
+- Responses are projected through a strict allowlist: only opaque resource identifiers and the safe scalar detail keys documented in `docs/API.md` are returned. Filenames, paths, file metadata/content, credentials, tokens, hashes, keys, and recovery material are always excluded, including from legacy/malformed rows.
+
+Audit access must not become a path to private file metadata or content.
 
 ## 16. Security verification checklist
 
@@ -396,8 +404,11 @@ Audit records must not contain secrets or plaintext. Admin may view only the aud
 - [ ] No second Admin can be created or promoted.
 - [ ] PENDING and DISABLED accounts cannot authenticate.
 - [ ] Invitation tokens are random, hashed at rest, one-time, and expiring.
-- [ ] Reissued invitation invalidates the prior token.
+- [ ] Outstanding invitations block replacement (including expired ones) until explicitly revoked; revoked tokens are rejected.
 - [ ] Password verifier and Vault KEK use independent salts/derivation contexts.
+- [ ] Disable/revoke-sessions locks only the target USER's Vault and revokes only that USER's sessions; Admin cannot be targeted.
+- [ ] Password change preserves the same Master Key, revokes all of that user's sessions, locks that user's Vault, expires the cookie, and writes no secrets to audit.
+- [ ] Audit API visibility and detail sanitization match the policy in `docs/API.md`.
 - [ ] Raw session tokens are never persisted.
 - [ ] Expired/revoked sessions and disabled-user sessions are rejected.
 - [ ] Application restart invalidates persisted sessions.

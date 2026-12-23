@@ -1,0 +1,131 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main, dev]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+      - "deploy/k8s/**"
+  push:
+    branches: [main, dev]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+      - "deploy/k8s/**"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Tải toàn bộ lịch sử để gitleaks tính được phạm vi commit diff ổn định trên PR/push
+          fetch-depth: 0
+
+      - name: Run Gitleaks scan
+        uses: ./.github/actions/gitleaks-scan
+
+  backend-test:
+    name: backend-test
+    needs: [gitleaks]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run Go backend tests & report
+        uses: ./.github/actions/backend-go-test
+        with:
+          working-directory: backend
+          artifact-retention-days: "1"
+
+  frontend-test:
+    name: frontend-test
+    needs: [gitleaks]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run TypeScript frontend tests, build check & report
+        uses: ./.github/actions/frontend-ts-test
+        with:
+          working-directory: frontend
+          artifact-retention-days: "1"
+
+  ci-gate:
+    name: ci-gate
+    if: always()
+    needs: [gitleaks, backend-test, frontend-test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify all required checks passed
+        run: |
+          if [[ "${{ needs.gitleaks.result }}" != "success" || \
+                "${{ needs.backend-test.result }}" != "success" || \
+                "${{ needs.frontend-test.result }}" != "success" ]]; then
+            echo "CI Gate failed:"
+            echo "  gitleaks:      ${{ needs.gitleaks.result }}"
+            echo "  backend-test:  ${{ needs.backend-test.result }}"
+            echo "  frontend-test: ${{ needs.frontend-test.result }}"
+            exit 1
+          fi
+          echo "All CI checks passed."
+
+  docker-build:
+    name: docker-build
+    needs: [ci-gate]
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: backend
+            context: ./backend
+            file: ./backend/Dockerfile
+            image: ghcr.io/${{ github.repository }}-backend
+          - service: web
+            context: .
+            file: ./deploy/Dockerfile
+            image: ghcr.io/${{ github.repository }}-web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build and push ${{ matrix.service }} image
+        uses: ./.github/actions/docker-image-build
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+          service: ${{ matrix.service }}
+          context: ${{ matrix.context }}
+          dockerfile: ${{ matrix.file }}
+          image: ${{ matrix.image }}
+          tags: |
+            ${{ matrix.image }}:${{ github.sha }}
+            ${{ matrix.image }}:${{ github.ref_name }}

@@ -328,6 +328,7 @@ Status is intentionally separated from the target design.
 | Multi-user Admin, invitations, password change, audit | Backend implemented and tested; frozen contract in `docs/API.md` |
 | Encryption engine and owner-scoped file/folder APIs | Backend implemented and tested |
 | Multi-user frontend experience | User site and separately hosted Admin SPA integrated with the frozen API contract |
+| Frontend unit/component tests | Implemented with Vitest, `@vue/test-utils`, and jsdom for both apps |
 | Full security/release validation | Pending |
 
 A planned feature must not be described as implemented until its code and tests exist.
@@ -366,6 +367,6 @@ See [Limitations](docs/LIMITATIONS.md).
 ## Roadmap
 
 1. Extend backend event coverage and add remaining Vault lifecycle controls (recovery-key rotation, explicit lock/unlock APIs).
-2. Add automated frontend tests and continue accessibility and browser verification.
+2. Continue accessibility and browser verification with committed end-to-end tests.
 3. Perform full security, integration, backup, and restore validation.
 4. Prepare an MVP release and deployment documentation.

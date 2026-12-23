@@ -91,8 +91,13 @@ npm run dev            # user site on :5173
 npm run dev:admin      # Admin site on :5174
 npm run type-check     # both TypeScript projects
 npm run lint
+npm test               # Vitest unit/component tests for both apps
+npm run test:user      # user site and shared code only
+npm run test:admin     # Admin SPA only
 npm run build          # type-check, then build dist/ and dist-admin/
 ```
+
+Unit and component tests use Vitest, `@vue/test-utils`, and jsdom. The user/shared and Admin suites use separate configs (`frontend/vitest.config.ts` and `frontend/vitest.admin.config.ts`) because both apps map `@` to their own source roots. Browser E2E tests are not committed yet.
 
 For local backend development, set `PES_APP_ORIGIN=http://localhost:5173` and `PES_ADMIN_ORIGIN=http://localhost:5174`. Both dev servers proxy `/api` to `http://localhost:8080`. In container deployments, Caddy serves the user site at `<PES_HOST>` and the Admin site at `admin.<PES_HOST>`, both with same-origin `/api` proxying.
 

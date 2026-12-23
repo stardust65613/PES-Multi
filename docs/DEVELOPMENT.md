@@ -2,7 +2,7 @@
 
 ## 1. Development principles
 
-- Keep the project single-user for the MVP.
+- Keep the backend aligned with the Multi-user MVP contract in `docs/API.md` (one Bootstrap Admin plus USER accounts; per-user Vault and ownership isolation).
 - Preserve the modular-monolith boundary.
 - Keep cryptographic logic separate from HTTP handlers.
 - Make security-sensitive behavior testable.
@@ -39,6 +39,8 @@ Known migration files:
 - `001_initial_schema.sql`
 - `002_auth_vault_schema.sql`
 - `003_recovery_kdf.sql`
+- `004_file_storage.sql`
+- `005_multi_user_schema.sql`
 
 Use the repository's actual source tree when locating packages; this outline is not a replacement for `tree`.
 
@@ -67,7 +69,12 @@ Run these from `backend/` unless the repository scripts specify otherwise.
 
 ## 4. Frontend
 
-The frontend uses Vue 3, TypeScript, and Vite.
+The frontend uses Vue 3, TypeScript, and Vite, and builds two separate applications from one package:
+
+- User site: `frontend/src/`, Vite root config `frontend/vite.config.ts`, output `frontend/dist/`, dev server on port `5173`.
+- Admin SPA: `frontend/admin/src/`, Vite config `frontend/vite.admin.config.ts`, output `frontend/dist-admin/`, dev server on port `5174`.
+- Shared design tokens/styles/components: `frontend/shared/`.
+- Visual system, tokens, and component rules: root `DESIGN.md`.
 
 ```bash
 cd frontend
@@ -77,13 +84,17 @@ npm run
 
 Use the scripts listed by `npm run`; do not assume script names beyond those defined in `package.json`.
 
-Typical checks, if available:
+Common scripts:
 
 ```bash
+npm run dev            # user site on :5173
+npm run dev:admin      # Admin site on :5174
+npm run type-check     # both TypeScript projects
 npm run lint
-npm run type-check
-npm run build
+npm run build          # type-check, then build dist/ and dist-admin/
 ```
+
+For local backend development, set `PES_APP_ORIGIN=http://localhost:5173` and `PES_ADMIN_ORIGIN=http://localhost:5174`. Both dev servers proxy `/api` to `http://localhost:8080`. In container deployments, Caddy serves the user site at `<PES_HOST>` and the Admin site at `admin.<PES_HOST>`, both with same-origin `/api` proxying.
 
 ## 5. Database migrations
 
@@ -115,15 +126,16 @@ Rules:
 - SQLite and migrations.
 - Docker Compose foundation.
 
-### Phase 2 — Authentication and Vault
+### Phase 2 — Authentication, Vault, and accounts
 - Initial setup.
 - Password hashing/verification.
 - Argon2id KEK derivation.
 - Master Key wrapping and unwrapping.
 - Session creation, validation, and revocation.
-- Shared Vault state and idle timeout.
+- Per-user Vault state and idle timeout.
 - Password change.
-- Recovery flow.
+- Recovery flow (recovery-key rotation remains a documented limitation).
+- Admin user management, invitation lifecycle, activation, status changes, and role-scoped audit.
 
 ### Phase 3 — Encryption engine
 - AES-256-GCM primitives.
@@ -156,11 +168,11 @@ Rules:
 
 ## 8. Pull request / change checklist
 
-- [ ] Scope remains consistent with the single-user MVP.
+- [ ] Scope remains consistent with the Multi-user MVP contract in `docs/API.md`.
 - [ ] No secrets or runtime files are committed.
 - [ ] Input validation is present.
-- [ ] Authorization is enforced on the backend.
-- [ ] Errors do not leak secrets.
-- [ ] Tests cover success and failure paths.
-- [ ] Migrations are forward-compatible and tested.
-- [ ] Documentation is updated.
+- [ ] Authorization and owner/Vault isolation are enforced on the backend.
+- [ ] Errors do not leak secrets or private file metadata.
+- [ ] Tests cover success, authorization, error, rollback, and audit-secrecy paths.
+- [ ] Migrations are forward-compatible and tested; do not edit applied migrations.
+- [ ] Documentation is updated when routes or behavior change.

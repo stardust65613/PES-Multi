@@ -4,7 +4,7 @@
     auto_https disable_redirects
 }
 
-https://pes-multi.home.arpa {
+(common) {
     tls internal
 
     encode zstd gzip
@@ -25,9 +25,23 @@ https://pes-multi.home.arpa {
     handle @api {
         reverse_proxy backend:8080
     }
+}
+
+https://{$PES_HOST} {
+    import common
 
     handle {
         root * /srv
+        try_files {path} /index.html
+        file_server
+    }
+}
+
+https://admin.{$PES_HOST} {
+    import common
+
+    handle {
+        root * /srv-admin
         try_files {path} /index.html
         file_server
     }

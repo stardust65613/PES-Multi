@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter, RouterLink } from 'vue-router'
+import AuthShell from '@/components/AuthShell.vue'
+import ArchiveIcon from '@shared/ArchiveIcon.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
@@ -18,8 +20,13 @@ async function handleRecover() {
   errorMessage.value = ''
   successMessage.value = ''
 
+  if (newPassword.value.length < 8) {
+    errorMessage.value = 'New password must be at least 8 characters.'
+    return
+  }
+
   if (newPassword.value !== confirmPassword.value) {
-    errorMessage.value = 'Mật khẩu mới xác nhận không khớp.'
+    errorMessage.value = 'New password confirmation does not match.'
     return
   }
 
@@ -36,14 +43,14 @@ async function handleRecover() {
     newPassword.value = ''
     confirmPassword.value = ''
     successMessage.value =
-      res.message || 'Khôi phục thành công. Vui lòng đăng nhập lại.'
+      res.message || 'Account recovered. Sign in with your new password.'
 
     setTimeout(() => {
       router.replace('/login')
-    }, 900)
+    }, 1400)
   } catch (error) {
     errorMessage.value =
-      error instanceof Error ? error.message : 'Khôi phục tài khoản thất bại.'
+      error instanceof Error ? error.message : 'Account recovery failed.'
   } finally {
     loading.value = false
   }
@@ -51,162 +58,98 @@ async function handleRecover() {
 </script>
 
 <template>
-  <main class="auth-wrap">
-    <section class="panel">
-      <h1>Khôi phục tài khoản</h1>
-      <p class="muted">
-        Đặt lại mật khẩu bằng Recovery Key. Sau khi thành công, hãy đăng nhập với mật khẩu mới.
+  <AuthShell
+    heading="Recover your account"
+    lede="Reset your password with your Recovery Key. All active sessions will be revoked."
+    aside-title="Recovery reopens the same Vault."
+    aside-text="Your files stay intact because recovery re-wraps the existing Master Key. Your current Recovery Key remains valid after recovery."
+  >
+    <div class="alert alert-info recovery-note">
+      <ArchiveIcon name="key" :size="18" />
+      <div>
+        After recovery, the same Recovery Key stays valid. Only share it with
+        someone you trust.
+      </div>
+    </div>
+
+    <form @submit.prevent="handleRecover">
+      <div class="field">
+        <label class="label" for="rec-username">Username</label>
+        <input
+          id="rec-username"
+          v-model="username"
+          class="input"
+          type="text"
+          autocomplete="username"
+          required
+          :disabled="loading"
+        />
+      </div>
+
+      <div class="field">
+        <label class="label" for="rec-key">Recovery Key</label>
+        <textarea
+          id="rec-key"
+          v-model="recoveryKey"
+          class="textarea mono"
+          rows="3"
+          spellcheck="false"
+          required
+          :disabled="loading"
+        />
+      </div>
+
+      <div class="field">
+        <label class="label" for="rec-password">New password</label>
+        <input
+          id="rec-password"
+          v-model="newPassword"
+          class="input"
+          type="password"
+          autocomplete="new-password"
+          minlength="8"
+          required
+          :disabled="loading"
+        />
+      </div>
+
+      <div class="field">
+        <label class="label" for="rec-confirm">Confirm new password</label>
+        <input
+          id="rec-confirm"
+          v-model="confirmPassword"
+          class="input"
+          type="password"
+          autocomplete="new-password"
+          minlength="8"
+          required
+          :disabled="loading"
+        />
+      </div>
+
+      <p v-if="errorMessage" class="form-error" role="alert">
+        <ArchiveIcon name="alert" :size="16" />
+        <span>{{ errorMessage }}</span>
+      </p>
+      <p v-if="successMessage" class="form-success" role="status">
+        <ArchiveIcon name="check" :size="16" />
+        <span>{{ successMessage }}</span>
       </p>
 
-      <form @submit.prevent="handleRecover">
-        <div class="field">
-          <label for="rec-username">Username</label>
-          <input
-            id="rec-username"
-            v-model="username"
-            type="text"
-            autocomplete="username"
-            required
-            :disabled="loading"
-          />
-        </div>
+      <button type="submit" class="btn btn-primary btn-block" :disabled="loading">
+        {{ loading ? 'Recovering…' : 'Recover account' }}
+        <ArchiveIcon v-if="!loading" name="arrow-right" :size="16" />
+      </button>
+    </form>
 
-        <div class="field">
-          <label for="rec-key">Recovery Key</label>
-          <textarea
-            id="rec-key"
-            v-model="recoveryKey"
-            rows="3"
-            spellcheck="false"
-            required
-            :disabled="loading"
-          />
-        </div>
-
-        <div class="field">
-          <label for="rec-password">New password</label>
-          <input
-            id="rec-password"
-            v-model="newPassword"
-            type="password"
-            autocomplete="new-password"
-            required
-            :disabled="loading"
-          />
-        </div>
-
-        <div class="field">
-          <label for="rec-confirm">Confirm new password</label>
-          <input
-            id="rec-confirm"
-            v-model="confirmPassword"
-            type="password"
-            autocomplete="new-password"
-            required
-            :disabled="loading"
-          />
-        </div>
-
-        <p v-if="errorMessage" class="error">{{ errorMessage }}</p>
-        <p v-if="successMessage" class="success">{{ successMessage }}</p>
-
-        <button type="submit" class="btn-primary" :disabled="loading">
-          {{ loading ? 'Đang khôi phục...' : 'Xác nhận khôi phục' }}
-        </button>
-      </form>
-
-      <div class="footer-link">
-        <RouterLink to="/login">Quay lại trang đăng nhập</RouterLink>
-      </div>
-    </section>
-  </main>
+    <div class="auth-card-footer">
+      <RouterLink to="/login">Back to sign in</RouterLink>
+    </div>
+  </AuthShell>
 </template>
 
 <style scoped>
-.auth-wrap {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-}
-
-.panel {
-  width: 100%;
-  max-width: 420px;
-  background: var(--surface);
-  border: 1px solid var(--border-color);
-  padding: 28px;
-}
-
-h1 {
-  margin: 0 0 8px;
-  font-size: 22px;
-}
-
-.muted {
-  margin: 0 0 20px;
-  color: var(--text-muted);
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 14px;
-}
-
-label {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-input,
-textarea {
-  padding: 10px;
-  border: 1px solid var(--border-color);
-  background: var(--surface);
-  color: var(--text-color);
-  font-family: inherit;
-}
-
-textarea {
-  font-family: monospace;
-}
-
-.btn-primary {
-  width: 100%;
-  padding: 10px 14px;
-  margin-top: 6px;
-  background: var(--accent);
-  color: var(--button-text);
-  border: 1px solid var(--accent);
-  font-weight: 600;
-}
-
-.btn-primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.error {
-  margin: 8px 0 0;
-  color: var(--danger);
-  font-size: 13px;
-}
-
-.success {
-  margin: 8px 0 0;
-  color: var(--success);
-  font-size: 13px;
-}
-
-.footer-link {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border-subtle);
-  font-size: 13px;
+.recovery-note {
+  margin-bottom: 20px;
 }
 </style>

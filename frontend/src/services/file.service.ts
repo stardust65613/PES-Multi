@@ -3,7 +3,11 @@ import {
   apiRequest,
   uploadWithProgress,
 } from '@/services/api'
-import type { FileMetadata, UploadResponse } from '@/types/file'
+import type {
+  FileMetadata,
+  UpdateFileRequest,
+  UploadResponse,
+} from '@/types/file'
 
 export function listFiles(): Promise<FileMetadata[]> {
   return apiRequest<FileMetadata[]>('/files')
@@ -31,6 +35,19 @@ export function uploadFile(
     formData,
     onProgress,
     signal,
+  )
+}
+
+export function updateFile(
+  fileId: string,
+  data: UpdateFileRequest,
+): Promise<FileMetadata> {
+  return apiRequest<FileMetadata>(
+    `/files/${encodeURIComponent(fileId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    },
   )
 }
 

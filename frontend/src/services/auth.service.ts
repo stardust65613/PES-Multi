@@ -1,8 +1,13 @@
 import { apiRequest } from '@/services/api'
 import type {
+  ActivationRequest,
+  ActivationResponse,
+  AuthUser,
+  ChangePasswordRequest,
+  ChangePasswordResponse,
+  InvitationValidationResponse,
   LoginRequest,
   LoginResponse,
-  AuthUser,
   RecoveryRequest,
   RecoveryResponse,
 } from '@/types/auth'
@@ -28,6 +33,33 @@ export function recoverAccount(
   data: RecoveryRequest,
 ): Promise<RecoveryResponse> {
   return apiRequest<RecoveryResponse>('/auth/recovery', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function changePassword(
+  data: ChangePasswordRequest,
+): Promise<ChangePasswordResponse> {
+  return apiRequest<ChangePasswordResponse>('/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function validateInvitation(
+  token: string,
+): Promise<InvitationValidationResponse> {
+  return apiRequest<InvitationValidationResponse>('/auth/invitations/validate', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  })
+}
+
+export function activateAccount(
+  data: ActivationRequest,
+): Promise<ActivationResponse> {
+  return apiRequest<ActivationResponse>('/auth/activate', {
     method: 'POST',
     body: JSON.stringify(data),
   })

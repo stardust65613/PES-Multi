@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import AuthShell from '@/components/AuthShell.vue'
+import RecoveryKeyPanel from '@/components/RecoveryKeyPanel.vue'
+import ArchiveIcon from '@shared/ArchiveIcon.vue'
 import { ApiError } from '@/services/api'
 import { getSetupStatus, setupAccount } from '@/services/setup.service'
 import { resetSetupCache } from '@/router'
@@ -12,12 +15,9 @@ const password = ref('')
 const confirmPassword = ref('')
 
 const recoveryKey = ref('')
-const recoveryKeySaved = ref(false)
-
 const loading = ref(false)
 const checkingStatus = ref(true)
 const errorMessage = ref('')
-const copied = ref(false)
 const setupCompleted = ref(false)
 
 onMounted(async () => {
@@ -28,9 +28,10 @@ onMounted(async () => {
       await router.replace('/login')
       return
     }
+    resetSetupCache()
   } catch {
     errorMessage.value =
-      'Không thể kiểm tra trạng thái hệ thống. Vui lòng thử lại.'
+      'Could not check system status. Confirm the backend is reachable and try again.'
   } finally {
     checkingStatus.value = false
   }
@@ -40,17 +41,17 @@ async function handleSetup() {
   errorMessage.value = ''
 
   if (!username.value.trim()) {
-    errorMessage.value = 'Vui lòng nhập username.'
+    errorMessage.value = 'Enter an administrator username.'
     return
   }
 
-  if (!password.value) {
-    errorMessage.value = 'Vui lòng nhập password.'
+  if (password.value.length < 8) {
+    errorMessage.value = 'Password must be at least 8 characters.'
     return
   }
 
   if (password.value !== confirmPassword.value) {
-    errorMessage.value = 'Password xác nhận không khớp.'
+    errorMessage.value = 'Passwords do not match.'
     return
   }
 
@@ -72,247 +73,92 @@ async function handleSetup() {
     errorMessage.value =
       error instanceof ApiError
         ? error.message
-        : 'Không thể khởi tạo tài khoản. Vui lòng thử lại.'
+        : 'Could not initialize the administrator account. Try again.'
   } finally {
     loading.value = false
   }
 }
 
-async function copyRecoveryKey() {
-  try {
-    await navigator.clipboard.writeText(recoveryKey.value)
-    copied.value = true
-  } catch {
-    errorMessage.value =
-      'Không thể tự động sao chép. Hãy chọn và sao chép Recovery Key thủ công.'
-  }
-}
-
 function continueToLogin() {
-  if (!recoveryKeySaved.value) {
-    errorMessage.value = 'Vui lòng xác nhận đã lưu Recovery Key.'
-    return
-  }
-
   recoveryKey.value = ''
   router.replace('/login')
 }
 </script>
 
 <template>
-  <main class="auth-wrap">
-    <section class="panel">
-      <template v-if="checkingStatus">
-        <p class="muted">Đang kiểm tra hệ thống...</p>
-      </template>
+  <AuthShell
+    heading="Initialize PES"
+    :lede="
+      setupCompleted
+        ? 'Your Bootstrap Admin account is ready. Save the Recovery Key before continuing.'
+        : 'Create the single Bootstrap Admin account for this PES instance.'
+    "
+    aside-title="First run creates the Bootstrap Admin."
+    aside-text="This account owns its own Vault and manages user accounts from a separate Admin site. Setup happens once."
+  >
+    <p v-if="checkingStatus" class="hint">Checking system status…</p>
 
-      <template v-else-if="setupCompleted">
-        <h1>Lưu Recovery Key</h1>
-        <p class="muted">
-          Tài khoản quản trị đã được tạo. Recovery Key chỉ hiển thị một lần tại đây.
-        </p>
+    <RecoveryKeyPanel
+      v-else-if="setupCompleted"
+      :recovery-key="recoveryKey"
+      message="Administrator account created."
+      @continue="continueToLogin"
+    />
 
-        <div class="notice">
-          <strong>Lưu ý quan trọng:</strong> Không lưu Recovery Key trong trình duyệt.
-          Nếu mất cả mật khẩu và Recovery Key, dữ liệu mã hóa có thể không khôi phục được.
+    <template v-else>
+      <form @submit.prevent="handleSetup">
+        <div class="field">
+          <label class="label" for="setup-username">Admin username</label>
+          <input
+            id="setup-username"
+            v-model="username"
+            class="input"
+            type="text"
+            autocomplete="username"
+            required
+            :disabled="loading"
+          />
         </div>
 
-        <label class="label" for="recovery-key">Recovery Key</label>
-        <textarea
-          id="recovery-key"
-          class="key-box"
-          :value="recoveryKey"
-          readonly
-          rows="4"
-          spellcheck="false"
-        />
+        <div class="field">
+          <label class="label" for="setup-password">Password</label>
+          <input
+            id="setup-password"
+            v-model="password"
+            class="input"
+            type="password"
+            autocomplete="new-password"
+            minlength="8"
+            required
+            :disabled="loading"
+          />
+          <span class="hint">8–1024 characters. Used to derive this account's Vault key.</span>
+        </div>
 
-        <button type="button" class="btn-secondary" @click="copyRecoveryKey">
-          {{ copied ? 'Đã sao chép' : 'Sao chép Recovery Key' }}
+        <div class="field">
+          <label class="label" for="setup-confirm">Confirm password</label>
+          <input
+            id="setup-confirm"
+            v-model="confirmPassword"
+            class="input"
+            type="password"
+            autocomplete="new-password"
+            minlength="8"
+            required
+            :disabled="loading"
+          />
+        </div>
+
+        <p v-if="errorMessage" class="form-error" role="alert">
+          <ArchiveIcon name="alert" :size="16" />
+          <span>{{ errorMessage }}</span>
+        </p>
+
+        <button type="submit" class="btn btn-primary btn-block" :disabled="loading">
+          {{ loading ? 'Initializing…' : 'Initialize PES' }}
+          <ArchiveIcon v-if="!loading" name="arrow-right" :size="16" />
         </button>
-
-        <label class="checkbox">
-          <input v-model="recoveryKeySaved" type="checkbox" />
-          <span>Tôi đã lưu Recovery Key ở nơi an toàn.</span>
-        </label>
-
-        <p v-if="errorMessage" class="error">{{ errorMessage }}</p>
-
-        <button
-          type="button"
-          class="btn-primary"
-          :disabled="!recoveryKeySaved"
-          @click="continueToLogin"
-        >
-          Tiếp tục đến Login
-        </button>
-      </template>
-
-      <template v-else>
-        <h1>Khởi tạo PES</h1>
-        <p class="muted">Tạo tài khoản quản trị đầu tiên cho hệ thống.</p>
-
-        <form @submit.prevent="handleSetup">
-          <div class="field">
-            <label for="username">Username</label>
-            <input
-              id="username"
-              v-model="username"
-              type="text"
-              autocomplete="username"
-              required
-              :disabled="loading"
-            />
-          </div>
-
-          <div class="field">
-            <label for="password">Password</label>
-            <input
-              id="password"
-              v-model="password"
-              type="password"
-              autocomplete="new-password"
-              required
-              :disabled="loading"
-            />
-          </div>
-
-          <div class="field">
-            <label for="confirm-password">Confirm password</label>
-            <input
-              id="confirm-password"
-              v-model="confirmPassword"
-              type="password"
-              autocomplete="new-password"
-              required
-              :disabled="loading"
-            />
-          </div>
-
-          <p v-if="errorMessage" class="error">{{ errorMessage }}</p>
-
-          <button type="submit" class="btn-primary" :disabled="loading">
-            {{ loading ? 'Đang khởi tạo...' : 'Khởi tạo tài khoản' }}
-          </button>
-        </form>
-      </template>
-    </section>
-  </main>
+      </form>
+    </template>
+  </AuthShell>
 </template>
-
-<style scoped>
-.auth-wrap {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-}
-
-.panel {
-  width: 100%;
-  max-width: 440px;
-  background: var(--surface);
-  border: 1px solid var(--border-color);
-  padding: 28px;
-}
-
-h1 {
-  margin: 0 0 8px;
-  font-size: 22px;
-}
-
-.muted {
-  margin: 0 0 20px;
-  color: var(--text-muted);
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.notice {
-  padding: 12px;
-  margin-bottom: 16px;
-  background: #fffbeb;
-  border-left: 3px solid #d97706;
-  color: #78350f;
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 14px;
-}
-
-label,
-.label {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-input,
-.key-box {
-  width: 100%;
-  padding: 10px;
-  border: 1px solid var(--border-color);
-  background: var(--surface);
-  color: var(--text-color);
-}
-
-.key-box {
-  margin-top: 6px;
-  background: var(--surface-muted);
-  font-family: monospace;
-  resize: vertical;
-}
-
-.btn-primary,
-.btn-secondary {
-  width: 100%;
-  padding: 10px 14px;
-  margin-top: 10px;
-  font-weight: 600;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: var(--button-text);
-  border: 1px solid var(--accent);
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.btn-primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.btn-secondary {
-  background: var(--surface);
-  color: var(--text-color);
-  border: 1px solid var(--border-color);
-}
-
-.checkbox {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin-top: 16px;
-  font-weight: 400;
-}
-
-.checkbox input {
-  width: auto;
-  margin-top: 3px;
-}
-
-.error {
-  margin: 10px 0 0;
-  color: var(--danger);
-  font-size: 13px;
-}
-</style>

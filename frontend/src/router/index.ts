@@ -39,6 +39,12 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/activity',
+      name: 'activity',
+      component: () => import('@/pages/ActivityPage.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/account',
       name: 'account',
       component: () => import('@/pages/AccountPage.vue'),
@@ -62,6 +68,11 @@ const router = createRouter({
       meta: { guestOnly: true },
     },
     {
+      path: '/activate',
+      name: 'activate',
+      component: () => import('@/pages/ActivatePage.vue'),
+    },
+    {
       path: '/:pathMatch(.*)*',
       name: 'not-found',
       component: () => import('@/pages/NotFoundPage.vue'),
@@ -75,7 +86,7 @@ router.beforeEach(async (to) => {
       const status = await getSetupStatus()
       cachedSetupInitialized = status.initialized
     } catch {
-      // Không suy đoán khi API lỗi; để trang xử lý hiển thị lỗi.
+      // Let the destination page present the connection error.
     }
   }
 

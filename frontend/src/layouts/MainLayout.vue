@@ -1,9 +1,47 @@
 <script setup lang="ts">
-import { useRouter, RouterLink, RouterView } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import ArchiveIcon from '@shared/ArchiveIcon.vue'
+import { roleStampClass, statusStampClass } from '@shared/status'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
+const route = useRoute()
 const authStore = useAuthStore()
+
+const navOpen = ref(false)
+
+const navigation = [
+  { to: '/', label: 'Overview', icon: 'archive', name: 'dashboard' },
+  { to: '/files', label: 'Files', icon: 'files', name: 'files' },
+  { to: '/folders', label: 'Folders', icon: 'folder', name: 'folders' },
+  { to: '/activity', label: 'Activity', icon: 'activity', name: 'activity' },
+  { to: '/account', label: 'Account', icon: 'user', name: 'account' },
+]
+
+const sectionTitle = computed(() => {
+  const match = navigation.find((item) => item.name === route.name)
+  return match?.label ?? 'PES'
+})
+
+const adminUrl = computed(() => {
+  const configured = import.meta.env.VITE_ADMIN_URL
+  if (configured) return configured
+
+  const { protocol, hostname, port } = window.location
+  if (hostname === 'localhost' || hostname === '127.0.0.1') {
+    const adminPort = port === '5173' ? '5174' : port || '5174'
+    return `${protocol}//${hostname}:${adminPort}`
+  }
+  return `${protocol}//admin.${hostname}`
+})
+
+watch(
+  () => route.fullPath,
+  () => {
+    navOpen.value = false
+  },
+)
 
 async function handleLogout() {
   try {
@@ -15,46 +53,127 @@ async function handleLogout() {
 </script>
 
 <template>
-  <div class="shell">
-    <aside class="sidebar">
+  <div class="app-shell">
+    <aside class="sidebar" :class="{ open: navOpen }">
       <div class="brand">
-        <strong>PES</strong>
-        <span>Personal Encrypted Storage</span>
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <span class="brand-text">
+          <strong>PES</strong>
+          <span>Private archive</span>
+        </span>
+        <button
+          type="button"
+          class="btn btn-icon btn-ghost nav-close"
+          aria-label="Close navigation"
+          @click="navOpen = false"
+        >
+          <ArchiveIcon name="close" :size="18" />
+        </button>
       </div>
 
-      <nav class="nav">
-        <RouterLink to="/" exact-active-class="active">Dashboard</RouterLink>
-        <RouterLink to="/files" active-class="active">Files</RouterLink>
-        <RouterLink to="/folders" active-class="active">Folders</RouterLink>
-        <RouterLink to="/account" active-class="active">Account</RouterLink>
+      <nav class="nav" aria-label="Primary navigation">
+        <RouterLink
+          v-for="item in navigation"
+          :key="item.name"
+          :to="item.to"
+          class="nav-link"
+          active-class="active"
+          :exact-active-class="item.to === '/' ? 'active' : undefined"
+        >
+          <ArchiveIcon :name="item.icon" :size="18" />
+          <span>{{ item.label }}</span>
+        </RouterLink>
       </nav>
-    </aside>
 
-    <div class="main-area">
-      <header class="topbar">
-        <div class="session-info">
-          <span class="user-label">
-            User: <strong>{{ authStore.user?.username ?? '-' }}</strong>
-          </span>
+      <div class="sidebar-foot">
+        <div class="vault-card">
+          <div class="vault-card-head">
+            <span class="label">Your Vault</span>
+            <ArchiveIcon
+              :name="authStore.isVaultUnlocked() ? 'unlock' : 'lock'"
+              :size="15"
+            />
+          </div>
           <span
-            class="vault-tag"
-            :class="authStore.isVaultUnlocked() ? 'unlocked' : 'locked'"
+            class="stamp"
+            :class="
+              authStore.isVaultUnlocked()
+                ? 'stamp stamp-active'
+                : 'stamp stamp-disabled'
+            "
           >
-            Vault: {{ authStore.isVaultUnlocked() ? 'Unlocked' : 'Locked' }}
+            {{ authStore.isVaultUnlocked() ? 'Unlocked' : 'Locked' }}
           </span>
+          <p class="vault-copy">
+            {{
+              authStore.isVaultUnlocked()
+                ? 'Uploads, downloads, and previews are available.'
+                : 'Sign in again to unlock uploads and previews.'
+            }}
+          </p>
         </div>
 
-        <button type="button" class="logout-btn" @click="handleLogout">
-          Logout
-        </button>
+        <a
+          v-if="authStore.isAdmin()"
+          class="admin-link"
+          :href="adminUrl"
+        >
+          <ArchiveIcon name="shield" :size="17" />
+          <span>Open Admin site</span>
+          <ArchiveIcon name="arrow-right" :size="15" />
+        </a>
+      </div>
+    </aside>
+
+    <button
+      v-if="navOpen"
+      type="button"
+      class="nav-scrim"
+      aria-label="Close navigation"
+      @click="navOpen = false"
+    />
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button
+            type="button"
+            class="btn btn-icon btn-ghost mobile-menu"
+            aria-label="Open navigation"
+            @click="navOpen = true"
+          >
+            <ArchiveIcon name="menu" :size="19" />
+          </button>
+          <span class="topbar-section">{{ sectionTitle }}</span>
+        </div>
+
+        <div class="topbar-right">
+          <span :class="roleStampClass(authStore.user?.role ?? '')">
+            {{ authStore.user?.role ?? 'USER' }}
+          </span>
+          <span :class="statusStampClass(authStore.user?.status ?? '')">
+            {{ authStore.user?.status ?? 'ACTIVE' }}
+          </span>
+          <span class="user-name">{{ authStore.user?.username ?? '—' }}</span>
+          <button
+            type="button"
+            class="btn btn-sm btn-ghost logout-btn"
+            @click="handleLogout"
+          >
+            <ArchiveIcon name="logout" :size="16" />
+            <span>Sign out</span>
+          </button>
+        </div>
       </header>
 
-      <div v-if="!authStore.isVaultUnlocked()" class="vault-alert">
-        <span>
-          Vault đang ở trạng thái khóa. Các thao tác yêu cầu Vault có thể trả về HTTP 423.
+      <div v-if="!authStore.isVaultUnlocked()" class="vault-banner" role="status">
+        <span class="vault-banner-text">
+          <ArchiveIcon name="lock" :size="16" />
+          Vault is locked. File uploads, downloads, and previews require an unlocked
+          Vault.
         </span>
-        <button type="button" class="link-btn" @click="handleLogout">
-          Đăng nhập lại
+        <button type="button" class="btn btn-sm" @click="handleLogout">
+          Sign in again
         </button>
       </div>
 
@@ -68,167 +187,302 @@ async function handleLogout() {
 </template>
 
 <style scoped>
-.shell {
+.app-shell {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 220px 1fr;
+  grid-template-columns: 252px minmax(0, 1fr);
 }
 
 .sidebar {
-  background: var(--surface);
-  border-right: 1px solid var(--border-color);
+  position: sticky;
+  top: 0;
+  height: 100vh;
   display: flex;
   flex-direction: column;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  z-index: 30;
 }
 
 .brand {
-  padding: 20px;
-  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 20px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  background: var(--moss-deep);
+  color: #f3efe4;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.05rem;
+  border-radius: 2px;
+}
+
+.brand-text {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  line-height: 1.18;
+  flex: 1;
 }
 
-.brand strong {
-  font-size: 18px;
+.brand-text strong {
+  font-family: var(--font-display);
+  font-size: 1.06rem;
 }
 
-.brand span {
-  font-size: 12px;
-  color: var(--text-muted);
+.brand-text span {
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.nav-close {
+  display: none;
 }
 
 .nav {
   display: flex;
   flex-direction: column;
+  gap: 2px;
+  padding: 14px 10px;
 }
 
-.nav a {
-  padding: 12px 20px;
-  color: var(--text-color);
-  border-bottom: 1px solid var(--border-subtle);
+.nav-link {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 2px;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  font-weight: 500;
   text-decoration: none;
-  font-size: 14px;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
 }
 
-.nav a:hover {
+.nav-link:hover {
   background: var(--surface-muted);
+  color: var(--ink);
 }
 
-.nav a.active {
-  background: var(--surface-muted);
-  border-left: 3px solid var(--accent);
+.nav-link.active {
+  background: var(--moss-soft);
+  color: var(--moss-deep);
   font-weight: 600;
 }
 
-.main-area {
+.sidebar-foot {
+  margin-top: auto;
+  padding: 16px 14px 18px;
   display: flex;
   flex-direction: column;
+  gap: 10px;
+}
+
+.vault-card {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  padding: 13px;
+  border-radius: 2px;
+}
+
+.vault-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink-muted);
+  margin-bottom: 8px;
+}
+
+.vault-copy {
+  margin-top: 8px;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.admin-link {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+  background: var(--surface-raised);
+}
+
+.admin-link span {
+  flex: 1;
+}
+
+.admin-link:hover {
+  border-color: var(--moss);
+  color: var(--moss-deep);
+  background: var(--moss-soft);
+}
+
+.workspace {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .topbar {
-  background: var(--surface);
-  border-bottom: 1px solid var(--border-color);
-  padding: 12px 24px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  min-height: var(--header-height);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 14px;
+  padding: 10px 26px;
+  background: rgba(251, 248, 240, 0.94);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
 }
 
-.session-info {
+.topbar-left {
   display: flex;
   align-items: center;
-  gap: 16px;
-  font-size: 14px;
-  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
 }
 
-.vault-tag {
-  padding: 3px 8px;
-  border: 1px solid var(--border-color);
-  font-size: 12px;
+.topbar-section {
+  font-family: var(--font-display);
+  font-size: 1.02rem;
   font-weight: 600;
+  color: var(--ink-soft);
 }
 
-.vault-tag.unlocked {
-  color: var(--success);
-  border-color: var(--success);
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
-.vault-tag.locked {
-  color: var(--danger);
-  border-color: var(--danger);
+.user-name {
+  padding: 0 4px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink-soft);
 }
 
-.logout-btn {
-  padding: 7px 14px;
-  background: var(--surface);
-  color: var(--text-color);
-  border: 1px solid var(--border-color);
+.mobile-menu {
+  display: none;
 }
 
-.logout-btn:hover {
-  background: var(--surface-muted);
-}
-
-.vault-alert {
-  background: #fffbeb;
-  border-bottom: 1px solid #f59e0b;
-  color: #78350f;
-  padding: 10px 24px;
-  font-size: 13px;
+.vault-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+  padding: 9px 26px;
+  background: var(--amber-soft);
+  border-bottom: 1px solid rgba(133, 85, 21, 0.35);
+  color: #5e3a0b;
+  font-size: 0.82rem;
 }
 
-.link-btn {
-  background: none;
-  border: 0;
-  color: var(--accent);
-  text-decoration: underline;
-  padding: 0;
+.vault-banner-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .content {
-  padding: 24px;
-  max-width: 1120px;
   width: 100%;
+  max-width: 1180px;
+  padding: 28px 26px 54px;
 }
 
-@media (max-width: 768px) {
-  .shell {
-    grid-template-columns: 1fr;
+.nav-scrim {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sidebar {
-    border-right: 0;
-    border-bottom: 1px solid var(--border-color);
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 264px;
+    transform: translateX(-100%);
+    transition: transform 260ms var(--ease-out);
+    box-shadow: var(--shadow-paper);
   }
 
-  .nav {
-    flex-direction: row;
-    overflow-x: auto;
+  .sidebar.open {
+    transform: translateX(0);
   }
 
-  .nav a {
-    border-bottom: 0;
-    border-right: 1px solid var(--border-subtle);
-    white-space: nowrap;
+  .nav-close {
+    display: inline-flex;
   }
 
-  .nav a.active {
-    border-left: 0;
-    border-bottom: 3px solid var(--accent);
+  .nav-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    border: 0;
+    background: rgba(29, 27, 22, 0.48);
+    z-index: 25;
+    cursor: pointer;
+  }
+
+  .mobile-menu {
+    display: inline-flex;
+  }
+
+  .topbar {
+    padding: 10px 16px;
+  }
+
+  .vault-banner {
+    padding: 9px 16px;
   }
 
   .content {
-    padding: 16px;
+    padding: 22px 16px 44px;
+  }
+}
+
+@media (max-width: 560px) {
+  .user-name {
+    display: none;
+  }
+
+  .logout-btn span {
+    display: none;
+  }
+
+  .logout-btn {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0;
   }
 }
 </style>

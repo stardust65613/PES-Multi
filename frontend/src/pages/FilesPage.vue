@@ -1,15 +1,17 @@
-
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import MainLayout from '@/layouts/MainLayout.vue'
 import FilePreviewModal from '@/components/files/FilePreviewModal.vue'
 import FileImageThumbnail from '@/components/files/FileImageThumbnail.vue'
+import ArchiveIcon from '@shared/ArchiveIcon.vue'
+import { formatBytes, formatDateTime } from '@shared/format'
+import { useAuthStore } from '@/stores/auth'
 import { useFilesStore } from '@/stores/files'
 import { useFoldersStore } from '@/stores/folders'
 import type { FileMetadata } from '@/types/file'
-import { formatBytes, formatDateTime } from '@/utils/format'
 import { resolvePreviewKind } from '@/utils/file-preview'
 
+const authStore = useAuthStore()
 const filesStore = useFilesStore()
 const foldersStore = useFoldersStore()
 
@@ -27,6 +29,13 @@ const viewMode = ref<'list' | 'grid'>('list')
 
 const previewTarget = ref<FileMetadata | null>(null)
 const actionError = ref('')
+const actionSuccess = ref('')
+
+const editingFileId = ref<string | null>(null)
+const editName = ref('')
+const editFolderId = ref<string>('root')
+const savingEdit = ref(false)
+const editError = ref('')
 
 function getFolderName(folderId: number | null): string {
   if (folderId === null) return 'Root'
@@ -36,6 +45,10 @@ function getFolderName(folderId: number | null): string {
 function isImageFile(item: FileMetadata): boolean {
   return resolvePreviewKind(item.mime_type) === 'image'
 }
+
+const selectedBytes = computed(() =>
+  selectedFilesForUpload.value.reduce((total, file) => total + file.size, 0),
+)
 
 const filteredFiles = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
@@ -53,18 +66,15 @@ const filteredFiles = computed(() => {
     if (sortBy.value === 'name') {
       return a.original_name.localeCompare(b.original_name)
     }
-
     if (sortBy.value === 'size') {
       return b.size_bytes - a.size_bytes
     }
-
     return b.created_at.localeCompare(a.created_at)
   })
 })
 
 function onFileChange(event: Event) {
   const input = event.target as HTMLInputElement
-
   selectedFilesForUpload.value = Array.from(input.files ?? [])
   uploadError.value = ''
   uploadProgress.value = 0
@@ -74,7 +84,7 @@ async function handleUpload() {
   uploadError.value = ''
 
   if (selectedFilesForUpload.value.length === 0) {
-    uploadError.value = 'Vui lòng chọn ít nhất một file.'
+    uploadError.value = 'Select at least one file to upload.'
     return
   }
 
@@ -89,15 +99,11 @@ async function handleUpload() {
 
   try {
     for (const file of filesToUpload) {
-      await filesStore.upload(
-        file,
-        parsedFolderId,
-        (pct) => {
-          uploadProgress.value = Math.round(
-            ((completedFiles + pct / 100) / filesToUpload.length) * 100,
-          )
-        },
-      )
+      await filesStore.upload(file, parsedFolderId, (pct) => {
+        uploadProgress.value = Math.round(
+          ((completedFiles + pct / 100) / filesToUpload.length) * 100,
+        )
+      })
 
       completedFiles++
       uploadProgress.value = Math.round(
@@ -115,10 +121,8 @@ async function handleUpload() {
     uploadProgress.value = 100
   } catch (err) {
     uploadError.value =
-      err instanceof Error ? err.message : 'Upload file thất bại.'
+      err instanceof Error ? err.message : 'File upload failed.'
 
-    // Refresh danh sách để hiển thị các file đã upload thành công
-    // trước khi gặp lỗi.
     await filesStore.fetchFiles()
   } finally {
     uploading.value = false
@@ -127,301 +131,490 @@ async function handleUpload() {
 
 async function handleDownload(item: FileMetadata) {
   actionError.value = ''
+  actionSuccess.value = ''
 
   try {
     await filesStore.download(item)
   } catch (err) {
     actionError.value =
-      err instanceof Error ? err.message : 'Tải file xuống thất bại.'
+      err instanceof Error ? err.message : 'Download failed.'
   }
 }
 
 async function handleDelete(item: FileMetadata): Promise<boolean> {
   actionError.value = ''
+  actionSuccess.value = ''
 
   const confirmed = window.confirm(
-    `Bạn có chắc chắn muốn xóa file "${item.original_name}" không?`,
+    `Delete "${item.original_name}"? This cannot be undone.`,
   )
-
   if (!confirmed) return false
 
   try {
     await filesStore.remove(item.file_id)
+    if (editingFileId.value === item.file_id) {
+      cancelEditFile()
+    }
     return true
   } catch (err) {
     actionError.value =
-      err instanceof Error ? err.message : 'Xóa file thất bại.'
+      err instanceof Error ? err.message : 'Delete failed.'
     return false
+  }
+}
+
+function startEditFile(item: FileMetadata) {
+  actionError.value = ''
+  actionSuccess.value = ''
+  editError.value = ''
+  editingFileId.value = item.file_id
+  editName.value = item.original_name
+  editFolderId.value =
+    item.folder_id === null ? 'root' : String(item.folder_id)
+  previewTarget.value = null
+}
+
+function cancelEditFile() {
+  editingFileId.value = null
+  editName.value = ''
+  editFolderId.value = 'root'
+  editError.value = ''
+}
+
+async function handleSaveEdit() {
+  actionError.value = ''
+  actionSuccess.value = ''
+  editError.value = ''
+
+  const activeId = editingFileId.value
+  if (!activeId) return
+
+  const nextName = editName.value.trim()
+  if (!nextName) {
+    editError.value = 'File name cannot be empty.'
+    return
+  }
+
+  const nextFolderId =
+    editFolderId.value === 'root' ? null : Number(editFolderId.value)
+
+  savingEdit.value = true
+  try {
+    await filesStore.updateMetadata(activeId, {
+      name: nextName,
+      folder_id: nextFolderId,
+    })
+    cancelEditFile()
+    actionSuccess.value = 'File details updated.'
+  } catch (err) {
+    editError.value =
+      err instanceof Error ? err.message : 'Could not update file details.'
+  } finally {
+    savingEdit.value = false
   }
 }
 
 async function handlePreviewDelete(item: FileMetadata) {
   const deleted = await handleDelete(item)
-
   if (deleted) {
     previewTarget.value = null
   }
 }
 
 onMounted(async () => {
-  await Promise.all([
-    filesStore.fetchFiles(),
-    foldersStore.fetchFolders(),
-  ])
+  await Promise.all([filesStore.fetchFiles(), foldersStore.fetchFolders()])
 })
 </script>
 
 <template>
   <MainLayout>
-    <div class="page-head">
-      <div>
-        <h1>Files</h1>
-        <p class="muted">
-          Upload nhiều file, xem trước, tải xuống và xóa file mã hóa.
-        </p>
-      </div>
-    </div>
-
-    <section class="upload-bar">
-      <form class="upload-form" @submit.prevent="handleUpload">
-        <input
-          ref="fileInputRef"
-          type="file"
-          multiple
-          :disabled="uploading"
-          @change="onFileChange"
-        />
-
-        <select v-model="uploadFolderId" :disabled="uploading">
-          <option value="">Root (không chọn folder)</option>
-          <option
-            v-for="folder in foldersStore.folders"
-            :key="folder.id"
-            :value="String(folder.id)"
-          >
-            {{ folder.name }}
-          </option>
-        </select>
-
-        <button
-          type="submit"
-          class="btn-primary"
-          :disabled="uploading || selectedFilesForUpload.length === 0"
-        >
-          {{
-            uploading
-              ? `Đang tải (${uploadProgress}%)`
-              : `Upload ${selectedFilesForUpload.length} file`
-          }}
-        </button>
-      </form>
-
-      <p v-if="selectedFilesForUpload.length > 0" class="muted selected-info">
-        Đã chọn {{ selectedFilesForUpload.length }} file
-        ({{
-          formatBytes(
-            selectedFilesForUpload.reduce(
-              (total, file) => total + file.size,
-              0,
-            ),
-          )
-        }})
-      </p>
-
-      <div v-if="uploading" class="progress-track">
-        <div
-          class="progress-fill"
-          :style="{ width: `${uploadProgress}%` }"
-        />
+    <div class="view-enter">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Files</h1>
+          <p class="page-lede">
+            Upload encrypted files, rename or move them between folders, preview
+            supported formats, download, and remove items from your archive.
+          </p>
+        </div>
+        <div class="page-head-actions">
+          <span class="stamp stamp-neutral">{{ filesStore.files.length }} files</span>
+        </div>
       </div>
 
-      <p v-if="uploading" class="muted">
-        Đang upload {{ uploadProgress }}% tổng tiến trình.
-      </p>
-
-      <p v-if="uploadError" class="err">{{ uploadError }}</p>
-    </section>
-
-    <section class="toolbar">
-      <input
-        v-model="searchQuery"
-        type="search"
-        placeholder="Tìm theo tên file..."
-        class="search-input"
-      />
-
-      <select v-model="filterFolder">
-        <option value="all">Tất cả folder</option>
-        <option value="root">Root</option>
-        <option
-          v-for="folder in foldersStore.folders"
-          :key="folder.id"
-          :value="String(folder.id)"
-        >
-          {{ folder.name }}
-        </option>
-      </select>
-
-      <select v-model="sortBy">
-        <option value="date">Sắp xếp: Mới nhất</option>
-        <option value="name">Sắp xếp: Tên (A-Z)</option>
-        <option value="size">Sắp xếp: Dung lượng</option>
-      </select>
-
-      <div class="view-toggle">
-        <button
-          type="button"
-          :class="{ active: viewMode === 'list' }"
-          @click="viewMode = 'list'"
-        >
-          List
-        </button>
-
-        <button
-          type="button"
-          :class="{ active: viewMode === 'grid' }"
-          @click="viewMode = 'grid'"
-        >
-          Grid
-        </button>
+      <div v-if="!authStore.isVaultUnlocked()" class="alert alert-warning vault-note">
+        <ArchiveIcon name="lock" :size="18" />
+        <div>
+          <strong>Vault locked.</strong>
+          Uploads, previews, and downloads will return 423 until you sign in again.
+        </div>
       </div>
-    </section>
 
-    <p v-if="actionError" class="err">{{ actionError }}</p>
-
-    <section class="content-box">
-      <p v-if="filesStore.loading" class="muted">
-        Đang tải danh sách file...
-      </p>
-
-      <p v-else-if="filesStore.error" class="err">
-        {{ filesStore.error }}
-      </p>
-
-      <p v-else-if="filteredFiles.length === 0" class="muted">
-        Không có file nào khớp điều kiện.
-      </p>
-
-      <!-- List view -->
-      <table v-else-if="viewMode === 'list'" class="table">
-        <thead>
-          <tr>
-            <th>Tên file</th>
-            <th>Folder</th>
-            <th>Loại</th>
-            <th>Dung lượng</th>
-            <th>Cập nhật</th>
-            <th>Thao tác</th>
-          </tr>
-        </thead>
-
-        <tbody>
-          <tr v-for="item in filteredFiles" :key="item.file_id">
-            <td>
-              <div class="file-cell">
-                <FileImageThumbnail
-                  v-if="isImageFile(item)"
-                  :file="item"
-                  @click="previewTarget = $event"
+      <section class="panel upload-panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Upload files</h2>
+          <span class="hint">Maximum 100 MiB per request</span>
+        </div>
+        <div class="panel-body">
+          <form class="upload-form" @submit.prevent="handleUpload">
+            <div class="upload-fields">
+              <div class="field upload-file-field">
+                <label class="label" for="file-picker">Choose files</label>
+                <input
+                  id="file-picker"
+                  ref="fileInputRef"
+                  class="file-input"
+                  type="file"
+                  multiple
+                  :disabled="uploading"
+                  @change="onFileChange"
                 />
-
-                <span class="file-name">
-                  {{ item.original_name }}
-                </span>
               </div>
-            </td>
 
-            <td>{{ getFolderName(item.folder_id) }}</td>
-            <td>{{ item.mime_type }}</td>
-            <td>{{ formatBytes(item.size_bytes) }}</td>
-            <td>{{ formatDateTime(item.updated_at) }}</td>
-
-            <td class="actions">
-              <button
-                v-if="!isImageFile(item)"
-                type="button"
-                class="btn"
-                @click="previewTarget = item"
-              >
-                Preview
-              </button>
-
-              <button
-                type="button"
-                class="btn"
-                @click="handleDownload(item)"
-              >
-                Download
-              </button>
+              <div class="field upload-folder-field">
+                <label class="label" for="upload-folder">Destination folder</label>
+                <select
+                  id="upload-folder"
+                  v-model="uploadFolderId"
+                  class="select"
+                  :disabled="uploading"
+                >
+                  <option value="">Root</option>
+                  <option
+                    v-for="folder in foldersStore.folders"
+                    :key="folder.id"
+                    :value="String(folder.id)"
+                  >
+                    {{ folder.name }}
+                  </option>
+                </select>
+              </div>
 
               <button
-                type="button"
-                class="btn-danger"
-                @click="handleDelete(item)"
+                type="submit"
+                class="btn btn-primary upload-submit"
+                :disabled="uploading || selectedFilesForUpload.length === 0"
               >
-                Delete
+                <ArchiveIcon name="upload" :size="16" />
+                {{
+                  uploading
+                    ? `Uploading (${uploadProgress}%)`
+                    : `Upload ${selectedFilesForUpload.length || ''} file${selectedFilesForUpload.length === 1 ? '' : 's'}`
+                }}
               </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+            </div>
 
-      <!-- Grid view -->
-      <div v-else class="grid">
-        <div
-          v-for="item in filteredFiles"
-          :key="item.file_id"
-          class="grid-item"
-        >
-          <FileImageThumbnail
-            v-if="isImageFile(item)"
-            :file="item"
-            class="grid-thumbnail"
-            @click="previewTarget = $event"
+            <p v-if="selectedFilesForUpload.length > 0" class="hint selected-info">
+              Selected {{ selectedFilesForUpload.length }} file{{
+                selectedFilesForUpload.length === 1 ? '' : 's'
+              }}
+              ({{ formatBytes(selectedBytes) }})
+            </p>
+
+            <div
+              v-if="uploading"
+              class="progress-track"
+              role="progressbar"
+              :aria-valuenow="uploadProgress"
+              aria-valuemin="0"
+              aria-valuemax="100"
+            >
+              <div class="progress-fill" :style="{ width: `${uploadProgress}%` }" />
+            </div>
+
+            <p v-if="uploadError" class="form-error" role="alert">
+              <ArchiveIcon name="alert" :size="16" />
+              <span>{{ uploadError }}</span>
+            </p>
+          </form>
+        </div>
+      </section>
+
+      <section class="toolbar-panel">
+        <div class="search-field">
+          <ArchiveIcon name="search" :size="17" />
+          <label class="sr-only" for="file-search">Search files</label>
+          <input
+            id="file-search"
+            v-model="searchQuery"
+            type="search"
+            class="input"
+            placeholder="Search by file name…"
           />
+        </div>
 
-          <strong class="file-title">
-            {{ item.original_name }}
-          </strong>
-
-          <span class="muted">
-            {{ getFolderName(item.folder_id) }}
-          </span>
-
-          <span class="muted">
-            {{ formatBytes(item.size_bytes) }} ·
-            {{ formatDateTime(item.updated_at) }}
-          </span>
-
-          <div class="actions">
-            <button
-              v-if="!isImageFile(item)"
-              type="button"
-              class="btn"
-              @click="previewTarget = item"
+        <div class="toolbar-controls">
+          <label class="sr-only" for="filter-folder">Filter by folder</label>
+          <select id="filter-folder" v-model="filterFolder" class="select toolbar-select">
+            <option value="all">All folders</option>
+            <option value="root">Root only</option>
+            <option
+              v-for="folder in foldersStore.folders"
+              :key="folder.id"
+              :value="String(folder.id)"
             >
-              Preview
+              {{ folder.name }}
+            </option>
+          </select>
+
+          <label class="sr-only" for="sort-files">Sort files</label>
+          <select id="sort-files" v-model="sortBy" class="select toolbar-select">
+            <option value="date">Newest first</option>
+            <option value="name">Name A–Z</option>
+            <option value="size">Largest first</option>
+          </select>
+
+          <div class="view-toggle" role="group" aria-label="View mode">
+            <button
+              type="button"
+              :class="{ active: viewMode === 'list' }"
+              :aria-pressed="viewMode === 'list'"
+              @click="viewMode = 'list'"
+            >
+              List
             </button>
-
             <button
               type="button"
-              class="btn"
-              @click="handleDownload(item)"
+              :class="{ active: viewMode === 'grid' }"
+              :aria-pressed="viewMode === 'grid'"
+              @click="viewMode = 'grid'"
             >
-              Download
-            </button>
-
-            <button
-              type="button"
-              class="btn-danger"
-              @click="handleDelete(item)"
-            >
-              Delete
+              Grid
             </button>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+
+      <section v-if="editingFileId" class="panel edit-panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Edit file details</h2>
+          <span class="cell-mono">{{ editingFileId }}</span>
+        </div>
+        <div class="panel-body">
+          <form class="edit-form" @submit.prevent="handleSaveEdit">
+            <div class="field edit-name-field">
+              <label class="label" for="edit-file-name">File name</label>
+              <input
+                id="edit-file-name"
+                v-model="editName"
+                class="input"
+                type="text"
+                required
+                :disabled="savingEdit"
+              />
+            </div>
+
+            <div class="field edit-folder-field">
+              <label class="label" for="edit-file-folder">Folder</label>
+              <select
+                id="edit-file-folder"
+                v-model="editFolderId"
+                class="select"
+                :disabled="savingEdit"
+              >
+                <option value="root">Root</option>
+                <option
+                  v-for="folder in foldersStore.folders"
+                  :key="folder.id"
+                  :value="String(folder.id)"
+                >
+                  {{ folder.name }}
+                </option>
+              </select>
+            </div>
+
+            <div class="edit-actions">
+              <button
+                type="submit"
+                class="btn btn-primary"
+                :disabled="savingEdit"
+              >
+                <ArchiveIcon name="check" :size="16" />
+                {{ savingEdit ? 'Saving…' : 'Save changes' }}
+              </button>
+              <button
+                type="button"
+                class="btn"
+                :disabled="savingEdit"
+                @click="cancelEditFile"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+
+          <p v-if="editError" class="form-error edit-error" role="alert">
+            <ArchiveIcon name="alert" :size="16" />
+            <span>{{ editError }}</span>
+          </p>
+          <p class="hint edit-hint">
+            Renaming or moving a file updates encrypted metadata only; file
+            contents and ownership stay unchanged.
+          </p>
+        </div>
+      </section>
+
+      <p v-if="actionError" class="form-error action-error" role="alert">
+        <ArchiveIcon name="alert" :size="16" />
+        <span>{{ actionError }}</span>
+      </p>
+      <p v-if="actionSuccess" class="form-success action-success" role="status">
+        <ArchiveIcon name="check" :size="16" />
+        <span>{{ actionSuccess }}</span>
+      </p>
+
+      <section
+        class="panel files-panel"
+        :class="{ 'files-panel--list': viewMode === 'list' }"
+      >
+        <div v-if="filesStore.loading" class="empty-state" role="status">
+          Loading file records…
+        </div>
+        <div v-else-if="filesStore.error" class="empty-state">
+          <strong>Could not load files</strong>
+          {{ filesStore.error }}
+        </div>
+        <div v-else-if="filteredFiles.length === 0" class="empty-state">
+          <strong>{{ filesStore.files.length === 0 ? 'No files yet' : 'No matches' }}</strong>
+          {{
+            filesStore.files.length === 0
+              ? 'Upload a file above to begin your private archive.'
+              : 'Adjust the search or folder filter to see more files.'
+          }}
+        </div>
+
+        <div v-else-if="viewMode === 'list'" class="table-wrap">
+          <table class="ledger">
+            <thead>
+              <tr>
+                <th>File</th>
+                <th>Folder</th>
+                <th>Type</th>
+                <th>Size</th>
+                <th>Updated</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in filteredFiles" :key="item.file_id">
+                <td>
+                  <div class="file-cell">
+                    <FileImageThumbnail
+                      v-if="isImageFile(item)"
+                      :file="item"
+                      @click="previewTarget = $event"
+                    />
+                    <span class="cell-primary">{{ item.original_name }}</span>
+                  </div>
+                </td>
+                <td class="cell-muted">{{ getFolderName(item.folder_id) }}</td>
+                <td class="cell-muted">{{ item.mime_type }}</td>
+                <td class="cell-mono">{{ formatBytes(item.size_bytes) }}</td>
+                <td class="cell-muted nowrap">{{ formatDateTime(item.updated_at) }}</td>
+                <td>
+                  <div class="cell-actions">
+                    <button
+                      v-if="!isImageFile(item)"
+                      type="button"
+                      class="btn btn-sm"
+                      @click="previewTarget = item"
+                    >
+                      <ArchiveIcon name="eye" :size="14" />
+                      Preview
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      @click="startEditFile(item)"
+                    >
+                      <ArchiveIcon name="edit" :size="14" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      @click="handleDownload(item)"
+                    >
+                      <ArchiveIcon name="download" :size="14" />
+                      Download
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-outline-danger"
+                      @click="handleDelete(item)"
+                    >
+                      <ArchiveIcon name="trash" :size="14" />
+                      Delete
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div v-else class="file-grid">
+          <article
+            v-for="item in filteredFiles"
+            :key="item.file_id"
+            class="file-card"
+          >
+            <FileImageThumbnail
+              v-if="isImageFile(item)"
+              :file="item"
+              class="card-thumb"
+              @click="previewTarget = $event"
+            />
+            <div v-else class="card-file-mark">
+              <ArchiveIcon name="files" :size="26" />
+            </div>
+
+            <div class="card-body">
+              <h3 class="card-title">{{ item.original_name }}</h3>
+              <p class="cell-muted">{{ getFolderName(item.folder_id) }}</p>
+              <p class="card-meta">
+                {{ formatBytes(item.size_bytes) }} · {{ formatDateTime(item.updated_at) }}
+              </p>
+              <div class="cell-actions">
+                <button
+                  v-if="!isImageFile(item)"
+                  type="button"
+                  class="btn btn-sm"
+                  @click="previewTarget = item"
+                >
+                  <ArchiveIcon name="eye" :size="14" />
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  :aria-label="`Edit ${item.original_name}`"
+                  @click="startEditFile(item)"
+                >
+                  <ArchiveIcon name="edit" :size="14" />
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  :aria-label="`Download ${item.original_name}`"
+                  @click="handleDownload(item)"
+                >
+                  <ArchiveIcon name="download" :size="14" />
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-outline-danger"
+                  :aria-label="`Delete ${item.original_name}`"
+                  @click="handleDelete(item)"
+                >
+                  <ArchiveIcon name="trash" :size="14" />
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+    </div>
 
     <FilePreviewModal
       :file="previewTarget"
@@ -433,173 +626,262 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.page-head {
-  margin-bottom: 16px;
+.vault-note {
+  margin-bottom: 18px;
 }
 
-h1 {
-  margin: 0 0 4px;
-  font-size: 22px;
+.upload-panel {
+  margin-bottom: 18px;
 }
 
-.muted {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 13px;
+.edit-panel {
+  margin-bottom: 18px;
+  border-color: var(--line-strong);
+  background:
+    linear-gradient(180deg, rgba(242, 232, 211, 0.45), transparent 55%),
+    var(--surface);
 }
 
-.upload-bar,
-.toolbar,
-.content-box {
-  background: var(--surface);
-  border: 1px solid var(--border-color);
-  padding: 16px;
-  margin-bottom: 16px;
+.edit-form {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.3fr) minmax(180px, 0.9fr) auto;
+  gap: 14px;
+  align-items: end;
 }
 
-.upload-form,
-.toolbar {
+.edit-form .field {
+  margin-bottom: 0;
+}
+
+.edit-actions {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
-.selected-info {
-  margin-top: 10px;
+.edit-error {
+  margin-top: 12px;
 }
 
-.search-input {
-  flex: 1;
-  min-width: 180px;
-  padding: 7px 10px;
-  border: 1px solid var(--border-color);
+.edit-hint {
+  margin-top: 12px;
 }
 
-select {
-  padding: 7px 10px;
-  border: 1px solid var(--border-color);
-  background: var(--surface);
+.action-success {
+  margin: 0 0 14px;
 }
 
-.view-toggle {
-  display: flex;
+.upload-fields {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.2fr) minmax(180px, 0.8fr) auto;
+  gap: 14px;
+  align-items: end;
 }
 
-.view-toggle button {
-  padding: 7px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border-color);
+.upload-fields .field {
+  margin-bottom: 0;
 }
 
-.view-toggle button.active {
+.file-input {
+  width: 100%;
+  padding: 8px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  font-size: 0.82rem;
+}
+
+.file-input::file-selector-button {
+  margin-right: 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
   background: var(--surface-muted);
+  color: var(--ink);
+  font: inherit;
   font-weight: 600;
+  cursor: pointer;
 }
 
-.btn-primary {
-  padding: 8px 14px;
-  background: var(--accent);
-  color: var(--button-text);
-  border: 1px solid var(--accent);
-  font-weight: 600;
+.upload-submit {
+  min-height: 42px;
 }
 
-.btn-primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.btn {
-  padding: 5px 10px;
-  background: var(--surface);
-  border: 1px solid var(--border-color);
-  font-size: 12px;
-}
-
-.btn-danger {
-  padding: 5px 10px;
-  background: var(--surface);
-  color: var(--danger);
-  border: 1px solid var(--danger);
-  font-size: 12px;
+.selected-info {
+  margin-top: 12px;
 }
 
 .progress-track {
-  margin-top: 10px;
   height: 6px;
+  margin-top: 12px;
   background: var(--surface-muted);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--line);
+  overflow: hidden;
 }
 
 .progress-fill {
   height: 100%;
-  background: var(--accent);
-  transition: width 0.2s ease;
+  background: var(--moss);
+  transition: width 180ms linear;
 }
 
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
+.toolbar-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
 }
 
-.table th,
-.table td {
-  padding: 10px 8px;
-  border-top: 1px solid var(--border-subtle);
-  text-align: left;
+.search-field {
+  position: relative;
+  flex: 1;
+  min-width: 220px;
+  color: var(--ink-muted);
+}
+
+.search-field :deep(svg) {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.search-field .input {
+  padding-left: 36px;
+}
+
+.toolbar-controls {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.toolbar-select {
+  width: auto;
+  min-width: 140px;
+  min-height: 42px;
+}
+
+.view-toggle {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--surface-raised);
+}
+
+.view-toggle button {
+  padding: 9px 12px;
+  border: 0;
+  background: transparent;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.view-toggle button + button {
+  border-left: 1px solid var(--line-strong);
+}
+
+.view-toggle button.active {
+  background: var(--moss-soft);
+  color: var(--moss-deep);
+}
+
+.action-error {
+  margin: 0 0 14px;
+}
+
+.files-panel {
+  overflow: hidden;
 }
 
 .file-cell {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: 180px;
+  min-width: 160px;
 }
 
-.file-name {
+.nowrap {
+  white-space: nowrap;
+}
+
+.file-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0;
+}
+
+.file-card {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.card-thumb {
+  width: 100% !important;
+  height: 140px !important;
+}
+
+.card-file-mark {
+  display: grid;
+  place-items: center;
+  height: 140px;
+  background: var(--surface-muted);
+  color: var(--ink-faint);
+  border-bottom: 1px solid var(--line);
+}
+
+.card-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+}
+
+.card-title {
+  font-family: var(--font-display);
+  font-size: 1rem;
   overflow-wrap: anywhere;
 }
 
-.actions {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
+.card-meta {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+  margin-bottom: 8px;
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 12px;
+.card-body .cell-actions {
+  margin-top: auto;
 }
 
-.grid-item {
-  border: 1px solid var(--border-color);
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+@media (max-width: 900px) {
+  .upload-fields,
+  .edit-form {
+    grid-template-columns: 1fr;
+  }
+
+  .upload-submit {
+    width: 100%;
+  }
+
+  .edit-actions .btn {
+    flex: 1;
+  }
 }
 
-.grid-thumbnail {
-  width: 100%;
-  height: 160px;
-}
-
-.grid-thumbnail :deep(.thumbnail) {
-  width: 100%;
-  height: 160px;
-}
-
-.file-title {
-  word-break: break-word;
-  font-size: 14px;
-}
-
-.err {
-  color: var(--danger);
-  font-size: 13px;
-  margin: 8px 0 0;
+@media (max-width: 720px) {
+  .files-panel--list {
+    padding: 12px;
+  }
 }
 </style>

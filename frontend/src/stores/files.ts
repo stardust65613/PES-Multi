@@ -7,9 +7,10 @@ import {
   downloadFileBlob,
   listFiles as listFilesService,
   previewFileBlob,
+  updateFile as updateFileService,
   uploadFile as uploadFileService,
 } from '@/services/file.service'
-import type { FileMetadata } from '@/types/file'
+import type { FileMetadata, UpdateFileRequest } from '@/types/file'
 
 export const useFilesStore = defineStore('files', () => {
   const files = ref<FileMetadata[]>([])
@@ -32,7 +33,7 @@ export const useFilesStore = defineStore('files', () => {
       files.value = Array.isArray(data) ? data : []
     } catch (err) {
       error.value =
-        err instanceof Error ? err.message : 'Không thể tải danh sách file.'
+        err instanceof Error ? err.message : 'Could not load files.'
     } finally {
       loading.value = false
     }
@@ -81,6 +82,17 @@ export const useFilesStore = defineStore('files', () => {
     }
   }
 
+  async function updateMetadata(
+    fileId: string,
+    payload: UpdateFileRequest,
+  ): Promise<FileMetadata> {
+    const updated = await updateFileService(fileId, payload)
+    files.value = files.value.map((item) =>
+      item.file_id === updated.file_id ? updated : item,
+    )
+    return updated
+  }
+
   async function remove(fileId: string): Promise<void> {
     try {
       await deleteFileService(fileId)
@@ -99,6 +111,7 @@ export const useFilesStore = defineStore('files', () => {
     upload,
     download,
     loadPreview,
+    updateMetadata,
     remove,
   }
 })

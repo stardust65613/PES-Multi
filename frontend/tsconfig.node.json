@@ -4,6 +4,7 @@
     "vite.config.*",
     "vite.admin.config.*",
     "vitest.config.*",
+    "vitest.admin.config.*",
     "cypress.config.*",
     "playwright.config.*",
     "eslint.config.*"

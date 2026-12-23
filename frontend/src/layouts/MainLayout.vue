@@ -46,6 +46,8 @@ watch(
 async function handleLogout() {
   try {
     await authStore.logout()
+  } catch {
+    // The auth store clears local session state; continue to sign-in.
   } finally {
     await router.replace('/login')
   }

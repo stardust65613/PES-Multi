@@ -32,7 +32,9 @@ runs:
       env:
         CI: "true"
       run: |
+        rm -rf test-results
         mkdir -p test-results
+
         set +e
         go vet ./... > test-results/vet.txt 2>&1
         VET_EXIT=$?
@@ -41,14 +43,14 @@ runs:
         TEST_EXIT=$?
         set -e
 
-        if [[ -f test-results/coverage.out ]]; then
+        if [ -f test-results/coverage.out ]; then
           go tool cover -func=test-results/coverage.out > test-results/coverage-func.txt || true
         fi
 
         printf '%s\n' "$VET_EXIT" > test-results/vet.exit
         printf '%s\n' "$TEST_EXIT" > test-results/test.exit
 
-        if [[ "$VET_EXIT" -ne 0 \vert{}\vert{} "$TEST_EXIT" -ne 0 ]]; then
+        if [ "$VET_EXIT" -ne 0 ] \vert{}\vert{} [ "$TEST_EXIT" -ne 0 ]; then
           exit 1
         fi
 
@@ -59,7 +61,7 @@ runs:
         RUN_OUTCOME: ${{ steps.run_tests.outcome }}
       run: |
         python3 - <<'PY'
-        import json, os, re
+        import json, re
         from pathlib import Path
 
         res_dir = Path("test-results")
@@ -143,7 +145,7 @@ runs:
         (res_dir / "summary.md").write_text("\n".join(lines) + "\n")
         PY
 
-        if [[ "${{ steps.run_tests.outcome }}" != "success" ]]; then
+        if [ "${{ steps.run_tests.outcome }}" != "success" ]; then
           exit 1
         fi
 

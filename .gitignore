@@ -19,6 +19,9 @@ frontend/dist/
 frontend/dist-admin/
 frontend/node_modules/
 
+# Test reports
+test-results/
+
 # Logs
 *.log
 

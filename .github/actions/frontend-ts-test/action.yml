@@ -1,0 +1,206 @@
+name: Frontend TypeScript Test
+description: Run lint, type-check, Vitest suites with CI reports, build check, upload 1-day artifact, and upsert PR comment
+
+inputs:
+  working-directory:
+    description: Frontend directory path
+    required: false
+    default: frontend
+  node-version:
+    description: Pinned Node.js version matching package.json engines
+    required: false
+    default: "24.12.0"
+  artifact-retention-days:
+    description: Artifact retention in days
+    required: false
+    default: "1"
+  github-token:
+    description: GitHub token for PR comments
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: npm
+        cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+
+    - name: Install dependencies
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: npm ci
+
+    - name: Run lint
+      id: lint
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      continue-on-error: true
+      env:
+        CI: "true"
+      run: |
+        mkdir -p test-results
+        npm run lint 2>&1 | tee test-results/lint.log
+
+    - name: Run type-check
+      id: typecheck
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      continue-on-error: true
+      env:
+        CI: "true"
+      run: npm run type-check 2>&1 | tee test-results/typecheck.log
+
+    - name: Run Vitest suites
+      id: vitest
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      continue-on-error: true
+      env:
+        CI: "true"
+      run: npm test 2>&1 | tee test-results/vitest.log
+
+    - name: Run production build check
+      id: build
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      continue-on-error: true
+      env:
+        CI: "true"
+      run: npm run build 2>&1 | tee test-results/build.log
+
+    - name: Build frontend test summary
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        LINT_OUTCOME: ${{ steps.lint.outcome }}
+        TYPECHECK_OUTCOME: ${{ steps.typecheck.outcome }}
+        VITEST_OUTCOME: ${{ steps.vitest.outcome }}
+        BUILD_OUTCOME: ${{ steps.build.outcome }}
+      run: |
+        python3 - <<'PY'
+        import json, os
+        from pathlib import Path
+
+        res_dir = Path("test-results")
+
+        def load_vitest(name):
+            p = res_dir / name
+            if not p.exists():
+                return None
+            data = json.loads(p.read_text(errors="replace"))
+            passed = data.get("numPassedTests", 0)
+            failed = data.get("numFailedTests", 0)
+            pending = data.get("numPendingTests", 0) + data.get("numTodoTests", 0)
+            suite_ok = data.get("success", failed == 0)
+            return passed, failed, pending, suite_ok
+
+        def tail_log(name, limit=2500):
+            p = res_dir / name
+            if not p.exists():
+                return ""
+            txt = p.read_text(errors="replace").strip()
+            return txt[-limit:] if txt else ""
+
+        user_stats = load_vitest("user-results.json")
+        admin_stats = load_vitest("admin-results.json")
+
+        outcomes = {
+            "lint": os.environ.get("LINT_OUTCOME", "unknown"),
+            "type-check": os.environ.get("TYPECHECK_OUTCOME", "unknown"),
+            "vitest": os.environ.get("VITEST_OUTCOME", "unknown"),
+            "build": os.environ.get("BUILD_OUTCOME", "unknown"),
+        }
+        overall = "PASS" if all(v == "success" for v in outcomes.values()) else "FAIL"
+
+        lines = [
+            "<!-- ci-report:frontend -->",
+            f"### Frontend TypeScript Test Report — **{overall}**",
+            "",
+            "| Check | Status |",
+            "| --- | --- |",
+        ]
+        for k, v in outcomes.items():
+            lines.append(f"| `{k}` | `{v.upper()}` |")
+
+        lines += ["", "| Suite | Status | Passed | Failed | Pending/Todo |", "| --- | --- | --- | --- | --- |"]
+        for label, stats in [("user/shared", user_stats), ("admin", admin_stats)]:
+            if stats:
+                p, f, s, ok = stats
+                st = "PASS" if (ok and f == 0) else "FAIL"
+                lines.append(f"| `{label}` | `{st}` | {p} | {f} | {s} |")
+            else:
+                st = "FAIL" if outcomes["vitest"] != "success" else "MISSING"
+                lines.append(f"| `{label}` | `{st}` | n/a | n/a | n/a |")
+
+        log_map = [
+            ("lint", "lint.log"),
+            ("type-check", "typecheck.log"),
+            ("vitest", "vitest.log"),
+            ("build", "build.log"),
+        ]
+        for label, fname in log_map:
+            if outcomes[label] != "success":
+                snippet = tail_log(fname)
+                if snippet:
+                    lines += [
+                        "",
+                        f"<details><summary>{label} failure log (tail)</summary>",
+                        "",
+                        "```text",
+                        snippet,
+                        "```",
+                        "</details>",
+                    ]
+
+        (res_dir / "summary.md").write_text("\n".join(lines) + "\n")
+        PY
+
+        if [[ "${{ steps.lint.outcome }}" != "success" || \
+              "${{ steps.typecheck.outcome }}" != "success" || \
+              "${{ steps.vitest.outcome }}" != "success" || \
+              "${{ steps.build.outcome }}" != "success" ]]; then
+          exit 1
+        fi
+
+    - name: Upload frontend test artifact
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: frontend-ts-report
+        path: ${{ inputs.working-directory }}/test-results/
+        retention-days: ${{ inputs.artifact-retention-days }}
+        if-no-files-found: warn
+
+    - name: Upsert PR comment
+      if: always() && github.event_name == 'pull_request'
+      uses: actions/github-script@v7
+      env:
+        REPORT_PATH: ${{ inputs.working-directory }}/test-results/summary.md
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const fs = require('fs');
+          const marker = '<!-- ci-report:frontend -->';
+          const path = process.env.REPORT_PATH;
+          if (!fs.existsSync(path)) return;
+          const body = fs.readFileSync(path, 'utf8').slice(0, 60000);
+          const { owner, repo } = context.repo;
+          const issue_number = context.issue.number;
+
+          const comments = await github.paginate(github.rest.issues.listComments, {
+            owner, repo, issue_number, per_page: 100,
+          });
+          const existing = comments.find((c) => c.body && c.body.includes(marker));
+          if (existing) {
+            await github.rest.issues.updateComment({
+              owner, repo, comment_id: existing.id, body,
+            });
+          } else {
+            await github.rest.issues.createComment({
+              owner, repo, issue_number, body,
+            });
+          }

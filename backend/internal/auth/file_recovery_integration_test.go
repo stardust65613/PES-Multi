@@ -16,7 +16,6 @@ func TestFileRecoveryIntegration_PreservedFiles(t *testing.T) {
 
 	// 1. Reuse the existing Auth integration fixture.
 	service, _, db, vaultManager := newRecoveryIntegrationFixture(t)
-	defer vaultManager.Lock()
 
 	// 2. Initialize the administrator and Vault.
 	const (
@@ -38,7 +37,7 @@ func TestFileRecoveryIntegration_PreservedFiles(t *testing.T) {
 		t.Fatal("Setup() returned an empty Recovery Key")
 	}
 
-	// 3. Login to unlock the Vault.
+	// 3. Login to unlock the user's Vault.
 	loginResult, err := service.Login(ctx, LoginInput{
 		Username: username,
 		Password: oldPassword,
@@ -47,8 +46,10 @@ func TestFileRecoveryIntegration_PreservedFiles(t *testing.T) {
 		t.Fatalf("Login() error = %v", err)
 	}
 
-	if !vaultManager.IsUnlocked() {
-		t.Fatal("Vault should be unlocked after Login")
+	userID := loginResult.UserID
+
+	if !vaultManager.IsUnlockedForUser(userID) {
+		t.Fatal("user Vault should be unlocked after Login")
 	}
 
 	// 4. Create a real filesystem storage and File Service.
@@ -71,7 +72,7 @@ func TestFileRecoveryIntegration_PreservedFiles(t *testing.T) {
 	)
 
 	fileID, err := fileService.Upload(ctx, pesfile.UploadInput{
-		UserID:       loginResult.UserID,
+		UserID:       userID,
 		OriginalName: originalName,
 		MimeType:     "text/plain",
 		Source:       bytes.NewReader(originalContent),
@@ -90,8 +91,8 @@ func TestFileRecoveryIntegration_PreservedFiles(t *testing.T) {
 		t.Fatalf("Recover() error = %v", err)
 	}
 
-	if vaultManager.IsUnlocked() {
-		t.Fatal("Vault should be locked after Recovery")
+	if vaultManager.IsUnlockedForUser(userID) {
+		t.Fatal("user Vault should be locked after Recovery")
 	}
 
 	// 7. Login with the new password.
@@ -103,12 +104,12 @@ func TestFileRecoveryIntegration_PreservedFiles(t *testing.T) {
 		t.Fatalf("Login() with new password error = %v", err)
 	}
 
-	if newLogin.UserID != loginResult.UserID {
+	if newLogin.UserID != userID {
 		t.Fatal("User ID changed after Recovery")
 	}
 
-	if !vaultManager.IsUnlocked() {
-		t.Fatal("Vault should be unlocked after new Login")
+	if !vaultManager.IsUnlockedForUser(userID) {
+		t.Fatal("user Vault should be unlocked after new Login")
 	}
 
 	// 8. Download the file uploaded before Recovery.

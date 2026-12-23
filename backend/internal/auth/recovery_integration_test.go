@@ -38,8 +38,8 @@ func newRecoveryIntegrationFixture(t *testing.T) (
 	}
 
 	repo := NewRepository(db)
-	vaultManager, err := vault.NewManager(15 * time.Minute)
 
+	vaultManager, err := vault.NewManager(15 * time.Minute)
 	if err != nil {
 		t.Fatalf("create Vault manager: %v", err)
 	}
@@ -109,6 +109,13 @@ func TestRecoveryIntegration(t *testing.T) {
 		t.Fatal("setup returned an empty Recovery Key")
 	}
 
+	user, err := repo.GetUserByUsername(ctx, username)
+	if err != nil {
+		t.Fatalf("get initialized user: %v", err)
+	}
+
+	userID := user.ID
+
 	// 2. Login twice to create two independent sessions.
 	login1, err := service.Login(ctx, LoginInput{
 		Username: username,
@@ -126,12 +133,12 @@ func TestRecoveryIntegration(t *testing.T) {
 		t.Fatalf("second login: %v", err)
 	}
 
-	if !vaultManager.IsUnlocked() {
-		t.Fatal("Vault should be unlocked after login")
+	if !vaultManager.IsUnlockedForUser(userID) {
+		t.Fatal("user Vault should be unlocked after login")
 	}
 
 	// 3. Capture the original Master Key and recovery metadata.
-	before, err := repo.GetVaultMetadata(ctx)
+	before, err := repo.GetVaultMetadataForUser(ctx, userID)
 	if err != nil {
 		t.Fatalf("get original metadata: %v", err)
 	}
@@ -166,8 +173,8 @@ func TestRecoveryIntegration(t *testing.T) {
 		t.Fatalf("first session should remain active after failed recovery: %v", err)
 	}
 
-	if !vaultManager.IsUnlocked() {
-		t.Fatal("Vault should remain unlocked after failed recovery")
+	if !vaultManager.IsUnlockedForUser(userID) {
+		t.Fatal("user Vault should remain unlocked after failed recovery")
 	}
 
 	// 5. Recover using the valid Recovery Key.
@@ -180,9 +187,9 @@ func TestRecoveryIntegration(t *testing.T) {
 		t.Fatalf("recover Vault: %v", err)
 	}
 
-	// 6. Recovery must lock the Vault.
-	if vaultManager.IsUnlocked() {
-		t.Fatal("Vault should be locked after successful recovery")
+	// 6. Recovery must lock this user's Vault.
+	if vaultManager.IsUnlockedForUser(userID) {
+		t.Fatal("user Vault should be locked after successful recovery")
 	}
 
 	// 7. Every previous session must be revoked.
@@ -196,7 +203,7 @@ func TestRecoveryIntegration(t *testing.T) {
 		}
 	}
 
-	activeSessions, err := repo.CountActiveSessions(ctx)
+	activeSessions, err := repo.CountActiveSessionsForUser(ctx, userID)
 	if err != nil {
 		t.Fatalf("count active sessions: %v", err)
 	}
@@ -222,12 +229,12 @@ func TestRecoveryIntegration(t *testing.T) {
 		t.Fatalf("login with new password: %v", err)
 	}
 
-	if !vaultManager.IsUnlocked() {
-		t.Fatal("Vault should be unlocked after new login")
+	if !vaultManager.IsUnlockedForUser(userID) {
+		t.Fatal("user Vault should be unlocked after new login")
 	}
 
 	// 10. The Master Key must remain exactly the same.
-	after, err := repo.GetVaultMetadata(ctx)
+	after, err := repo.GetVaultMetadataForUser(ctx, userID)
 	if err != nil {
 		t.Fatalf("get recovered metadata: %v", err)
 	}
@@ -294,7 +301,7 @@ func prepareRecoveryTransactionTest(t *testing.T) (
 		t.Fatalf("get user: %v", err)
 	}
 
-	metadata, err := repo.GetVaultMetadata(ctx)
+	metadata, err := repo.GetVaultMetadataForUser(ctx, user.ID)
 	if err != nil {
 		t.Fatalf("get metadata: %v", err)
 	}
@@ -325,7 +332,7 @@ func assertRecoveryTransactionRolledBack(
 		t.Error("password salt changed despite transaction rollback")
 	}
 
-	afterMetadata, err := repo.GetVaultMetadata(ctx)
+	afterMetadata, err := repo.GetVaultMetadataForUser(ctx, beforeUser.ID)
 	if err != nil {
 		t.Fatalf("get metadata after rollback: %v", err)
 	}
@@ -348,7 +355,7 @@ func assertRecoveryTransactionRolledBack(
 		t.Error("KDF salt changed despite transaction rollback")
 	}
 
-	activeSessions, err := repo.CountActiveSessions(ctx)
+	activeSessions, err := repo.CountActiveSessionsForUser(ctx, beforeUser.ID)
 	if err != nil {
 		t.Fatalf("count active sessions: %v", err)
 	}

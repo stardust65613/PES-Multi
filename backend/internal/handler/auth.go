@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"pes/backend/internal/auth"
+	"pes/backend/internal/middleware"
 )
 
 const sessionCookieName = "pes_session"
@@ -20,6 +21,10 @@ type AuthService interface {
 	Logout(ctx context.Context, token string) error
 	GetMe(ctx context.Context, token string) (*auth.MeResult, error)
 	Recover(ctx context.Context, input auth.RecoveryInput) error
+}
+
+type PasswordChangeService interface {
+	ChangePassword(ctx context.Context, input auth.ChangePasswordInput) error
 }
 
 type AuthHandler struct {
@@ -44,12 +49,16 @@ type loginRequest struct {
 type loginResponse struct {
 	UserID    string `json:"user_id"`
 	Username  string `json:"username"`
+	Role      string `json:"role"`
+	Status    string `json:"status"`
 	ExpiresAt string `json:"expires_at"`
 }
 
 type meResponse struct {
 	UserID        string `json:"user_id"`
 	Username      string `json:"username"`
+	Role          string `json:"role"`
+	Status        string `json:"status"`
 	ExpiresAt     string `json:"expires_at"`
 	VaultUnlocked bool   `json:"vault_unlocked"`
 }
@@ -119,6 +128,8 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, loginResponse{
 		UserID:    result.UserID,
 		Username:  result.Username,
+		Role:      result.Role,
+		Status:    result.Status,
 		ExpiresAt: result.ExpiresAt.UTC().Format(time.RFC3339),
 	})
 }
@@ -190,8 +201,93 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, meResponse{
 		UserID:        result.UserID,
 		Username:      result.Username,
+		Role:          result.Role,
+		Status:        result.Status,
 		ExpiresAt:     result.ExpiresAt,
 		VaultUnlocked: result.VaultUnlocked,
+	})
+}
+
+type changePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
+}
+
+func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	setJSONHeaders(w)
+
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{
+			"error": "method not allowed",
+		})
+		return
+	}
+
+	actor, ok := middleware.UserFromContext(r.Context())
+	if !ok || actor == nil || actor.ID == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{
+			"error": "unauthorized",
+		})
+		return
+	}
+
+	service, ok := h.service.(PasswordChangeService)
+	if !ok || service == nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{
+			"error": "unable to change password",
+		})
+		return
+	}
+
+	var input changePasswordRequest
+	if err := decodeJSON(w, r, &input); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "invalid request",
+		})
+		return
+	}
+
+	err := service.ChangePassword(r.Context(), auth.ChangePasswordInput{
+		UserID:          actor.ID,
+		CurrentPassword: input.CurrentPassword,
+		NewPassword:     input.NewPassword,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInvalidPasswordChangeInput):
+			writeJSON(w, http.StatusBadRequest, map[string]string{
+				"error": "invalid password change request",
+			})
+		case errors.Is(err, auth.ErrInvalidCurrentPassword):
+			writeJSON(w, http.StatusBadRequest, map[string]string{
+				"error": "invalid current password",
+			})
+		case errors.Is(err, auth.ErrUserNotActive),
+			errors.Is(err, auth.ErrUserNotFound):
+			writeJSON(w, http.StatusUnauthorized, map[string]string{
+				"error": "unauthorized",
+			})
+		default:
+			writeJSON(w, http.StatusInternalServerError, map[string]string{
+				"error": "unable to change password",
+			})
+		}
+		return
+	}
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteStrictMode,
+		MaxAge:   -1,
+		Expires:  time.Unix(0, 0),
+	})
+
+	writeJSON(w, http.StatusOK, map[string]string{
+		"message": "password changed; please login again",
 	})
 }
 

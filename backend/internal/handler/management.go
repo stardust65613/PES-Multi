@@ -15,6 +15,7 @@ import (
 type ManagementService interface {
 	GetMetadata(ctx context.Context, userID, fileID string) (*file.FileMetadata, error)
 	ListMetadata(ctx context.Context, userID string) ([]file.FileMetadata, error)
+	UpdateFile(ctx context.Context, input file.UpdateFileInput) (*file.FileMetadata, error)
 
 	CreateFolder(ctx context.Context, input file.CreateFolderInput) (*file.Folder, error)
 	ListFolders(ctx context.Context, userID string) ([]file.Folder, error)
@@ -108,6 +109,65 @@ func (h *ManagementHandler) GetFileMetadata(w http.ResponseWriter, r *http.Reque
 		writeFileError(w, http.StatusNotFound, "file not found")
 	case err != nil:
 		writeFileError(w, http.StatusInternalServerError, "cannot get file metadata")
+	default:
+		writeFileJSON(w, http.StatusOK, result)
+	}
+}
+
+func (h *ManagementHandler) UpdateFile(w http.ResponseWriter, r *http.Request) {
+	user, ok := middleware.UserFromContext(r.Context())
+	if !ok || user == nil {
+		writeFileError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	fileID := r.PathValue("fileID")
+	if fileID == "" {
+		writeFileError(w, http.StatusBadRequest, "file_id is required")
+		return
+	}
+
+	var body struct {
+		Name     *string         `json:"name"`
+		FolderID json.RawMessage `json:"folder_id"`
+	}
+
+	if err := decodeManagementJSON(w, r, &body); err != nil {
+		writeFileError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+
+	input := file.UpdateFileInput{
+		UserID:    user.ID,
+		FileID:    fileID,
+		Name:      body.Name,
+		SetFolder: body.FolderID != nil,
+	}
+
+	if input.Name == nil && !input.SetFolder {
+		writeFileError(w, http.StatusBadRequest, "invalid file metadata")
+		return
+	}
+
+	if input.SetFolder && string(body.FolderID) != "null" {
+		var folderID int64
+		if err := json.Unmarshal(body.FolderID, &folderID); err != nil || folderID <= 0 {
+			writeFileError(w, http.StatusBadRequest, "invalid folder_id")
+			return
+		}
+		input.FolderID = &folderID
+	}
+
+	result, err := h.service.UpdateFile(r.Context(), input)
+	switch {
+	case errors.Is(err, file.ErrInvalidFileMetadata):
+		writeFileError(w, http.StatusBadRequest, "invalid file metadata")
+	case errors.Is(err, file.ErrFileNotFound):
+		writeFileError(w, http.StatusNotFound, "file not found")
+	case errors.Is(err, file.ErrFolderNotFound):
+		writeFileError(w, http.StatusNotFound, "folder not found")
+	case err != nil:
+		writeFileError(w, http.StatusInternalServerError, "cannot update file metadata")
 	default:
 		writeFileJSON(w, http.StatusOK, result)
 	}

@@ -145,7 +145,7 @@ func TestService_DownloadVaultLocked(t *testing.T) {
 	service, _, _, fileID :=
 		uploadDownloadFixture(t, []byte("private content"))
 
-	service.vault.Lock()
+	service.vault.LockUser("user-001")
 
 	_, err := service.Download(
 		context.Background(),
@@ -395,5 +395,49 @@ func TestService_DownloadRemovesTemporaryFileOnClose(t *testing.T) {
 			"temporary file still exists or unexpected stat error: %v",
 			err,
 		)
+	}
+}
+
+func TestService_DownloadUserVaultIsolation(t *testing.T) {
+	service, _, _, fileID :=
+		uploadDownloadFixture(t, []byte("User A private content"))
+
+	userBKey := bytes.Repeat([]byte{0x24}, 32)
+
+	if err := service.vault.UnlockForUser("user-002", userBKey); err != nil {
+		t.Fatalf("unlock User B Vault: %v", err)
+	}
+
+	// User B must not access User A's file.
+	_, err := service.Download(
+		context.Background(),
+		"user-002",
+		fileID,
+	)
+
+	if !errors.Is(err, ErrFileNotFound) {
+		t.Fatalf("User B Download() error = %v, want ErrFileNotFound", err)
+	}
+
+	// Locking User A's Vault must not lock User B's Vault.
+	service.vault.LockUser("user-001")
+
+	if service.vault.IsUnlockedForUser("user-001") {
+		t.Fatal("User A Vault should be locked")
+	}
+
+	if !service.vault.IsUnlockedForUser("user-002") {
+		t.Fatal("User B Vault should remain unlocked")
+	}
+
+	// User A can no longer decrypt the file while their Vault is locked.
+	_, err = service.Download(
+		context.Background(),
+		"user-001",
+		fileID,
+	)
+
+	if !errors.Is(err, vault.ErrVaultLocked) {
+		t.Fatalf("User A Download() error = %v, want vault.ErrVaultLocked", err)
 	}
 }

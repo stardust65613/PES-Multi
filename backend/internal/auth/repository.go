@@ -521,6 +521,39 @@ func (r *Repository) CountActiveSessions(
 	return count, nil
 }
 
+// CountActiveSessionsForUser counts valid sessions belonging
+// to exactly one ACTIVE user.
+func (r *Repository) CountActiveSessionsForUser(
+	ctx context.Context,
+	userID string,
+) (int, error) {
+	if userID == "" {
+		return 0, errors.New("user ID is required")
+	}
+
+	var count int
+
+	err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		FROM sessions s
+		INNER JOIN users u
+			ON u.id = s.user_id
+		WHERE s.user_id = ?
+			AND s.revoked_at IS NULL
+			AND s.expires_at > CURRENT_TIMESTAMP
+			AND u.status = 'ACTIVE'
+	`, userID).Scan(&count)
+
+	if err != nil {
+		return 0, fmt.Errorf(
+			"count active sessions for user: %w",
+			err,
+		)
+	}
+
+	return count, nil
+}
+
 // RevokeAllSessions revokes every session.
 func (r *Repository) RevokeAllSessions(
 	ctx context.Context,
@@ -602,7 +635,27 @@ func (r *Repository) UpdateCredentialsAfterRecovery(
 	}
 	defer tx.Rollback()
 
+	// 0. Verify that the account is still ACTIVE inside the transaction.
+	var status string
+
+	err = tx.QueryRowContext(ctx, `
+		SELECT status
+		FROM users
+		WHERE id = ?
+	`, userID).Scan(&status)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrUserNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("check recovery account status: %w", err)
+	}
+	if status != "ACTIVE" {
+		return ErrUserNotActive
+	}
+
 	// 1. Update password verifier.
+	// Keep the status condition in the UPDATE as an additional safeguard.
 	result, err := tx.ExecContext(ctx, `
 		UPDATE users
 		SET
@@ -610,6 +663,7 @@ func (r *Repository) UpdateCredentialsAfterRecovery(
 			password_salt = ?,
 			updated_at = CURRENT_TIMESTAMP
 		WHERE id = ?
+			AND status = 'ACTIVE'
 	`,
 		passwordHash,
 		passwordSalt,
@@ -625,7 +679,7 @@ func (r *Repository) UpdateCredentialsAfterRecovery(
 	}
 
 	if rows != 1 {
-		return ErrUserNotFound
+		return ErrUserNotActive
 	}
 
 	// 2. Re-wrap the same Master Key for this user only.

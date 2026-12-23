@@ -189,13 +189,34 @@ func TestTouchUserUpdatesOnlyItsActivity(t *testing.T) {
 func TestLockAllLocksEveryUsersVault(t *testing.T) {
 	manager := newTestManager(t)
 
-	_ = manager.UnlockForUser("user-a", generateTestKey(t))
-	_ = manager.UnlockForUser("user-b", generateTestKey(t))
+	keyA := generateTestKey(t)
+	keyB := generateTestKey(t)
+
+	if err := manager.UnlockForUser("user-a", keyA); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := manager.UnlockForUser("user-b", keyB); err != nil {
+		t.Fatal(err)
+	}
+
+	storedKeyA := manager.vaults["user-a"].masterKey
+	storedKeyB := manager.vaults["user-b"].masterKey
 
 	manager.LockAll()
 
-	if manager.IsUnlockedForUser("user-a") || manager.IsUnlockedForUser("user-b") {
-		t.Fatal("LockAll must lock every Vault")
+	for _, userID := range []string{"user-a", "user-b"} {
+		if manager.IsUnlockedForUser(userID) {
+			t.Errorf("%s Vault must be locked", userID)
+		}
+	}
+
+	if !bytes.Equal(storedKeyA, make([]byte, crypto.KeySize)) {
+		t.Error("user A's Master Key must be zeroed")
+	}
+
+	if !bytes.Equal(storedKeyB, make([]byte, crypto.KeySize)) {
+		t.Error("user B's Master Key must be zeroed")
 	}
 }
 
@@ -284,4 +305,65 @@ func generateTestKey(t *testing.T) []byte {
 	}
 
 	return key
+}
+
+func TestTouchUserResetsIdleTimeout(t *testing.T) {
+	manager := newTestManager(t)
+	key := generateTestKey(t)
+
+	if err := manager.UnlockForUser("user-a", key); err != nil {
+		t.Fatal(err)
+	}
+
+	before := manager.LastActivityForUser("user-a")
+
+	time.Sleep(time.Millisecond)
+
+	if err := manager.TouchUser("user-a"); err != nil {
+		t.Fatal(err)
+	}
+
+	after := manager.LastActivityForUser("user-a")
+
+	if !after.After(before) {
+		t.Fatal("TouchUser must update last activity")
+	}
+
+	// Chưa đủ 15 phút kể từ lần Touch mới.
+	if manager.LockUserIfIdle("user-a", after.Add(15*time.Minute-time.Nanosecond)) {
+		t.Fatal("Vault must not lock before idle timeout")
+	}
+
+	// Đủ 15 phút kể từ lần Touch mới.
+	if !manager.LockUserIfIdle("user-a", after.Add(15*time.Minute)) {
+		t.Fatal("Vault must lock when idle timeout is reached")
+	}
+}
+
+func TestLockUserClearsMasterKey(t *testing.T) {
+	manager := newTestManager(t)
+	key := generateTestKey(t)
+
+	if err := manager.UnlockForUser("user-a", key); err != nil {
+		t.Fatal(err)
+	}
+
+	// Giữ tham chiếu đến vùng nhớ nội bộ để kiểm tra clearKey.
+	storedKey := manager.vaults["user-a"].masterKey
+
+	if err := manager.LockUser("user-a"); err != nil {
+		t.Fatal(err)
+	}
+
+	if manager.IsUnlockedForUser("user-a") {
+		t.Fatal("Vault must be locked")
+	}
+
+	if manager.vaults["user-a"].masterKey != nil {
+		t.Fatal("Master Key reference must be nil after locking")
+	}
+
+	if !bytes.Equal(storedKey, make([]byte, crypto.KeySize)) {
+		t.Fatal("Master Key memory must be zeroed after locking")
+	}
 }

@@ -106,13 +106,12 @@ func (m *SessionMiddleware) RequireSession(
 			return
 		}
 
-		// Lock the Vault if its shared idle timeout has elapsed.
-		m.vault.LockIfIdle(time.Now().UTC())
+		// Apply idle timeout only to the authenticated user's Vault.
+		m.vault.LockUserIfIdle(user.ID, time.Now().UTC())
 
-		// Any authenticated request refreshes shared Vault activity,
-		// but only while the Vault is still unlocked.
-		if m.vault.IsUnlocked() {
-			m.vault.Touch()
+		// Refresh activity only for this user's unlocked Vault.
+		if m.vault.IsUnlockedForUser(user.ID) {
+			m.vault.TouchUser(user.ID)
 		}
 
 		ctx := context.WithValue(r.Context(), UserContextKey, user)
@@ -123,7 +122,7 @@ func (m *SessionMiddleware) RequireSession(
 }
 
 // RequireVault must be nested inside RequireSession.
-// It protects endpoints that need the Master Key.
+// It protects endpoints that need the authenticated user's Master Key.
 func (m *SessionMiddleware) RequireVault(
 	next http.Handler,
 ) http.Handler {
@@ -133,7 +132,13 @@ func (m *SessionMiddleware) RequireVault(
 			return
 		}
 
-		if !m.vault.IsUnlocked() {
+		user, ok := UserFromContext(r.Context())
+		if !ok || user == nil || user.ID == "" {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+
+		if !m.vault.IsUnlockedForUser(user.ID) {
 			http.Error(w, "Vault is locked", http.StatusLocked)
 			return
 		}

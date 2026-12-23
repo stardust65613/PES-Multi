@@ -115,13 +115,13 @@ func newUploadTestService(
 	masterKey := bytes.Repeat([]byte{0x42}, 32)
 
 	if unlockVault {
-		if err := vaultManager.Unlock(masterKey); err != nil {
-			t.Fatalf("unlock vault: %v", err)
+		if err := vaultManager.UnlockForUser("user-001", masterKey); err != nil {
+			t.Fatalf("unlock user Vault: %v", err)
 		}
 	}
 
 	t.Cleanup(func() {
-		vaultManager.Lock()
+		vaultManager.LockAll()
 	})
 
 	service := NewService(

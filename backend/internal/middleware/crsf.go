@@ -7,28 +7,35 @@ import (
 )
 
 type CSRFMiddleware struct {
-	allowedOrigin string
+	allowedOrigins map[string]struct{}
 }
 
-func NewCSRFMiddleware(origin string) (*CSRFMiddleware, error) {
-	parsed, err := url.Parse(origin)
-	if err != nil {
-		return nil, err
-	}
-
-	if (parsed.Scheme != "https" && parsed.Scheme != "http") ||
-		parsed.Host == "" ||
-		parsed.User != nil ||
-		(parsed.Path != "" && parsed.Path != "/") ||
-		parsed.RawQuery != "" ||
-		parsed.Fragment != "" {
+func NewCSRFMiddleware(origins ...string) (*CSRFMiddleware, error) {
+	if len(origins) == 0 {
 		return nil, http.ErrNotSupported
 	}
 
-	allowedOrigin := parsed.Scheme + "://" + parsed.Host
+	allowedOrigins := make(map[string]struct{}, len(origins))
+	for _, origin := range origins {
+		parsed, err := url.Parse(origin)
+		if err != nil {
+			return nil, err
+		}
+
+		if (parsed.Scheme != "https" && parsed.Scheme != "http") ||
+			parsed.Host == "" ||
+			parsed.User != nil ||
+			(parsed.Path != "" && parsed.Path != "/") ||
+			parsed.RawQuery != "" ||
+			parsed.Fragment != "" {
+			return nil, http.ErrNotSupported
+		}
+
+		allowedOrigins[parsed.Scheme+"://"+parsed.Host] = struct{}{}
+	}
 
 	return &CSRFMiddleware{
-		allowedOrigin: allowedOrigin,
+		allowedOrigins: allowedOrigins,
 	}, nil
 }
 
@@ -41,7 +48,7 @@ func (m *CSRFMiddleware) Protect(next http.Handler) http.Handler {
 		}
 
 		origin := strings.TrimSpace(r.Header.Get("Origin"))
-		if origin == "" || origin != m.allowedOrigin {
+		if _, ok := m.allowedOrigins[origin]; origin == "" || !ok {
 			http.Error(w, "Forbidden: invalid origin", http.StatusForbidden)
 			return
 		}

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import {
+  changePassword as changePasswordService,
   getCurrentUser,
   login as loginService,
   logout as logoutService,
@@ -8,6 +9,8 @@ import {
 } from '@/services/auth.service'
 import type {
   AuthUser,
+  ChangePasswordRequest,
+  ChangePasswordResponse,
   LoginRequest,
   RecoveryRequest,
   RecoveryResponse,
@@ -19,8 +22,8 @@ export const useAuthStore = defineStore('auth', () => {
   const loading = ref(false)
 
   const isAuthenticated = () => user.value !== null
-
   const isVaultUnlocked = () => user.value?.vault_unlocked === true
+  const isAdmin = () => user.value?.role === 'ADMIN'
 
   async function login(credentials: LoginRequest): Promise<void> {
     loading.value = true
@@ -69,15 +72,32 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  async function changePassword(
+    data: ChangePasswordRequest,
+  ): Promise<ChangePasswordResponse> {
+    loading.value = true
+
+    try {
+      const response = await changePasswordService(data)
+      user.value = null
+      initialized.value = true
+      return response
+    } finally {
+      loading.value = false
+    }
+  }
+
   return {
     user,
     initialized,
     loading,
     isAuthenticated,
     isVaultUnlocked,
+    isAdmin,
     login,
     logout,
     fetchCurrentUser,
     recover,
+    changePassword,
   }
 })

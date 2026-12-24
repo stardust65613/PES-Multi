@@ -6,13 +6,18 @@ PES is an evolving personal project. It is not a security-audited commercial pro
 
 ## 2. Current MVP constraints
 
-- One local user only.
+- One Bootstrap Admin plus multiple USER accounts, with independent per-user Vaults and owner-scoped files/folders.
 - LAN access only.
 - One Linux host.
 - Local filesystem object storage.
-- One backend Vault shared across authenticated sessions.
 - No public file sharing.
-- No multi-user roles or permissions.
+- Role model is fixed: no endpoint creates additional Admins or promotes a USER to Admin.
+- Account deletion is not implemented; disabling is reversible and preserves data.
+- Password change and recovery preserve the existing Recovery Key; recovery-key rotation is not implemented.
+- There is no explicit Vault lock/unlock API; login unlocks a user's Vault, logout/disable/session-revocation/password-change lock it, and idle timeout applies per user.
+- File/folder metadata lists are not paginated; Admin user and audit lists use bounded `limit`/`offset` pagination.
+- Audit events are currently emitted for account, invitation, activation, status, password-change, and session-revocation actions; login/logout/file events are not yet recorded.
+- Recovery returns only a success message and does not issue a replacement Recovery Key.
 
 ## 3. Security limitations
 
@@ -23,12 +28,11 @@ PES is an evolving personal project. It is not a security-audited commercial pro
 - Go does not guarantee complete secret-memory zeroization.
 - Backups contain sensitive ciphertext and key metadata and require protection.
 - Recovery is only useful if recovery material is retained safely and the restore flow is tested.
+- Admin is an account-management role only; Admin cannot read another user's files, file metadata, or Vault keys.
 
 ## 4. Functional non-goals for MVP
 
 The following are not part of the current MVP:
-- Multi-user accounts.
-- Role-based access control.
 - Public links or expiring shares.
 - Internet-facing access.
 - Native mobile apps.
@@ -38,6 +42,8 @@ The following are not part of the current MVP:
 - Deduplication.
 - WebDAV.
 - Full-text indexing.
+- Additional Admin accounts or role promotion.
+- Account deletion or data retention automation.
 
 ## 5. Future possibilities
 

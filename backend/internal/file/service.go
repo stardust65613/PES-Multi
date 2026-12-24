@@ -72,8 +72,19 @@ func (s *Service) Upload(
 		return "", err
 	}
 
-	// Get a temporary copy of the Master Key from the unlocked Vault.
-	masterKey, err := s.vault.MasterKey()
+	// Validate folder ownership before accessing the user's Vault.
+	if input.FolderID != nil {
+		if err := s.repo.ValidateFolderOwnership(
+			ctx,
+			input.UserID,
+			*input.FolderID,
+		); err != nil {
+			return "", fmt.Errorf("validate folder: %w", err)
+		}
+	}
+
+	// Get a temporary copy of the user's Master Key.
+	masterKey, err := s.vault.MasterKeyForUser(input.UserID)
 	if err != nil {
 		return "", fmt.Errorf("get Master Key: %w", err)
 	}
@@ -276,8 +287,8 @@ func (s *Service) Download(
 		)
 	}
 
-	// Retrieve a temporary copy of the Master Key.
-	masterKey, err := s.vault.MasterKey()
+	// Retrieve a temporary copy of the user's Master Key.
+	masterKey, err := s.vault.MasterKeyForUser(userID)
 	if err != nil {
 		_ = encryptedReader.Close()
 		return nil, fmt.Errorf("get Master Key: %w", err)

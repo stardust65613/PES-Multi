@@ -89,10 +89,14 @@ func newTestVault(t *testing.T, idleTimeout time.Duration, unlocked bool) *vault
 	if unlocked {
 		masterKey := make([]byte, 32)
 
-		if err := manager.Unlock(masterKey); err != nil {
-			t.Fatalf("unlock vault: %v", err)
+		if err := manager.UnlockForUser("user-001", masterKey); err != nil {
+			t.Fatalf("unlock user Vault: %v", err)
 		}
 	}
+
+	t.Cleanup(func() {
+		manager.LockAll()
+	})
 
 	return manager
 }
@@ -210,8 +214,8 @@ func TestRequireSession_VaultIdleTimeout(t *testing.T) {
 			http.StatusLocked, response.Code)
 	}
 
-	if manager.IsUnlocked() {
-		t.Fatal("expected vault to be locked after idle timeout")
+	if manager.IsUnlockedForUser("user-001") {
+		t.Fatal("expected user Vault to be locked after idle timeout")
 	}
 }
 
@@ -240,7 +244,7 @@ func TestRequireSession_RefreshesVaultActivity(t *testing.T) {
 	manager := newTestVault(t, time.Minute, true)
 	middleware := NewSessionMiddleware(repo, manager, testCookieName)
 
-	before := manager.LastActivity()
+	before := manager.LastActivityForUser("user-001")
 
 	handler := middleware.RequireSession(
 		middleware.RequireVault(newTestHandler()),
@@ -253,13 +257,46 @@ func TestRequireSession_RefreshesVaultActivity(t *testing.T) {
 			http.StatusNoContent, response.Code)
 	}
 
-	after := manager.LastActivity()
+	after := manager.LastActivityForUser("user-001")
 
 	if !after.After(before) {
 		t.Fatal("authenticated request should refresh Vault activity")
 	}
 
-	if !manager.IsUnlocked() {
-		t.Fatal("Vault should remain unlocked after active request")
+	if !manager.IsUnlockedForUser("user-001") {
+		t.Fatal("user Vault should remain unlocked after active request")
+	}
+}
+
+func TestRequireSession_DoesNotAffectOtherUserVault(t *testing.T) {
+	repo := newTestRepository()
+	manager := newTestVault(t, time.Minute, true)
+
+	otherMasterKey := make([]byte, 32)
+	otherMasterKey[0] = 0x42
+
+	if err := manager.UnlockForUser("user-002", otherMasterKey); err != nil {
+		t.Fatalf("unlock other user Vault: %v", err)
+	}
+
+	middleware := NewSessionMiddleware(repo, manager, testCookieName)
+
+	handler := middleware.RequireSession(
+		middleware.RequireVault(newTestHandler()),
+	)
+
+	response := performRequest(handler, testToken)
+
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("expected status %d, got %d",
+			http.StatusNoContent, response.Code)
+	}
+
+	if !manager.IsUnlockedForUser("user-001") {
+		t.Fatal("User A Vault should remain unlocked")
+	}
+
+	if !manager.IsUnlockedForUser("user-002") {
+		t.Fatal("User B Vault should remain unlocked")
 	}
 }

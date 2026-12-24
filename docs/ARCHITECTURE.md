@@ -2,7 +2,7 @@
 
 ## 1. Purpose
 
-This document describes the target architecture of Personal Encrypted Storage (PES), a self-hosted, single-user file-storage application deployed on a Linux machine and accessed from the local network.
+This document describes the architecture of Personal Encrypted Storage (PES), a self-hosted, multi-user file-storage application deployed on a Linux machine and accessed from the local network. The backend implements the Multi-user MVP contract frozen in `docs/API.md`; frontend scope is tracked separately.
 
 ## 2. Architectural style
 
@@ -20,13 +20,14 @@ The modular-monolith approach keeps deployment simple while allowing clear bound
 
 | Module | Responsibilities |
 |---|---|
-| Authentication | Initial setup, password verification, session creation and revocation |
-| Vault | Shared LOCKED/UNLOCKED state and Master Key lifecycle |
+| Authentication | Initial setup, password verification, invitation activation, password change/recovery, session creation and revocation |
+| Account management | Admin user listing/status changes, revocation, and invitation lifecycle |
+| Vault | Per-user LOCKED/UNLOCKED state and Master Key lifecycle |
 | Cryptography | KDF, key wrapping, file encryption/decryption, integrity validation |
 | File management | File metadata, folder operations, rename, move, delete |
 | Object storage | Safe filesystem paths and encrypted object I/O |
 | Database | SQLite connection, migrations, repositories, transactions |
-| Audit | Security-relevant event records, subject to implementation |
+| Audit | Security-relevant account/invitation/status/password/session event records and role-scoped safe listing |
 | HTTP/API | Routing, validation, middleware, request/response handling |
 
 Modules should depend on interfaces where doing so prevents unnecessary coupling. HTTP handlers should not implement cryptographic operations directly.
@@ -88,7 +89,8 @@ The handler must fail closed if authentication, Vault state, authorization, key 
 
 ## 8. Design constraints
 
-- Single-user MVP; do not add multi-user assumptions to the current data model.
+- Multi-user MVP with one Bootstrap Admin and independent USER accounts; there is no role-promotion or additional-Admin path.
+- Admin is an account-management role, not a storage superuser; per-user Vault and ownership isolation always apply.
 - No public sharing.
 - No public Internet exposure.
 - No plaintext Master Key or DEK persistence.

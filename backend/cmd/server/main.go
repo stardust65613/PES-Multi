@@ -4,8 +4,10 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -67,6 +69,9 @@ func main() {
 	// Initialize handlers.
 	setupHandler := handler.NewSetupHandler(authService)
 	authHandler := handler.NewAuthHandler(authService)
+	activationHandler := handler.NewActivationHandler(authService)
+	adminHandler := handler.NewAdminHandler(authService)
+	auditHandler := handler.NewAuditHandler(authService)
 	fileHandler := handler.NewFileHandler(fileService)
 	managementHandler := handler.NewManagementHandler(fileService)
 
@@ -92,6 +97,86 @@ func main() {
 	mux.HandleFunc("POST /api/auth/login", authHandler.Login)
 	mux.HandleFunc("POST /api/auth/recovery", authHandler.Recover)
 
+	// Public invitation validation and activation endpoints.
+	mux.HandleFunc(
+		"POST /api/auth/invitations/validate",
+		activationHandler.ValidateInvitation,
+	)
+	mux.HandleFunc("POST /api/auth/activate", activationHandler.Activate)
+
+	// Admin account-management endpoints.
+	mux.Handle(
+		"POST /api/admin/users",
+		sessionMiddleware.RequireSession(
+			sessionMiddleware.RequireAdmin(
+				http.HandlerFunc(adminHandler.CreateUser),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/admin/users/{userID}/invitations",
+		sessionMiddleware.RequireSession(
+			sessionMiddleware.RequireAdmin(
+				http.HandlerFunc(adminHandler.CreateInvitation),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/admin/users/{userID}/invitations",
+		sessionMiddleware.RequireSession(
+			sessionMiddleware.RequireAdmin(
+				http.HandlerFunc(adminHandler.ListInvitations),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/admin/invitations/{invitationID}/revoke",
+		sessionMiddleware.RequireSession(
+			sessionMiddleware.RequireAdmin(
+				http.HandlerFunc(adminHandler.RevokeInvitation),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/admin/users",
+		sessionMiddleware.RequireSession(
+			sessionMiddleware.RequireAdmin(
+				http.HandlerFunc(adminHandler.ListUsers),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/admin/users/{userID}",
+		sessionMiddleware.RequireSession(
+			sessionMiddleware.RequireAdmin(
+				http.HandlerFunc(adminHandler.GetUser),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/admin/users/{userID}/status",
+		sessionMiddleware.RequireSession(
+			sessionMiddleware.RequireAdmin(
+				http.HandlerFunc(adminHandler.UpdateUserStatus),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/admin/users/{userID}/revoke-sessions",
+		sessionMiddleware.RequireSession(
+			sessionMiddleware.RequireAdmin(
+				http.HandlerFunc(adminHandler.RevokeSessions),
+			),
+		),
+	)
+
 	// Authenticated endpoints.
 	mux.Handle(
 		"POST /api/auth/logout",
@@ -101,9 +186,23 @@ func main() {
 	)
 
 	mux.Handle(
+		"POST /api/auth/change-password",
+		sessionMiddleware.RequireSession(
+			http.HandlerFunc(authHandler.ChangePassword),
+		),
+	)
+
+	mux.Handle(
 		"GET /api/auth/me",
 		sessionMiddleware.RequireSession(
 			http.HandlerFunc(authHandler.Me),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/audit",
+		sessionMiddleware.RequireSession(
+			http.HandlerFunc(auditHandler.ListAudit),
 		),
 	)
 
@@ -157,6 +256,13 @@ func main() {
 		),
 	)
 
+	mux.Handle(
+		"PATCH /api/files/{fileID}",
+		sessionMiddleware.RequireSession(
+			http.HandlerFunc(managementHandler.UpdateFile),
+		),
+	)
+
 	// Folder management endpoints.
 	mux.Handle(
 		"POST /api/folders",
@@ -194,12 +300,24 @@ func main() {
 	)
 
 	// Initialize CSRF protection.
-	appOrigin := os.Getenv("PES_APP_ORIGIN")
+	appOrigin := strings.TrimSpace(os.Getenv("PES_APP_ORIGIN"))
 	if appOrigin == "" {
 		log.Fatal("PES_APP_ORIGIN is required")
 	}
 
-	csrfMiddleware, err := middleware.NewCSRFMiddleware(appOrigin)
+	allowedOrigins := []string{appOrigin}
+	adminOrigin := strings.TrimSpace(os.Getenv("PES_ADMIN_ORIGIN"))
+	if adminOrigin == "" {
+		parsedAppOrigin, parseErr := url.Parse(appOrigin)
+		if parseErr == nil && parsedAppOrigin.Hostname() != "" {
+			adminOrigin = parsedAppOrigin.Scheme + "://admin." + parsedAppOrigin.Host
+		}
+	}
+	if adminOrigin != "" && adminOrigin != appOrigin {
+		allowedOrigins = append(allowedOrigins, adminOrigin)
+	}
+
+	csrfMiddleware, err := middleware.NewCSRFMiddleware(allowedOrigins...)
 	if err != nil {
 		log.Fatalf("CSRF middleware initialization error: %v", err)
 	}

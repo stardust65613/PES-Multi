@@ -35,7 +35,7 @@ Personal Encrypted Storage (PES) is a self-hosted personal file-storage system. 
 
 A user accesses PES through a browser, authenticates, unlocks the Vault, and then performs file operations. File contents are encrypted by the backend before being persisted to the storage directory. The frontend must never receive encryption keys.
 
-PES is designed as a **single-user system** for its MVP. It is not a public cloud-storage service and does not provide public file sharing.
+The current backend implements a **Multi-user MVP**: one Bootstrap Admin manages USER accounts and invitations, and each activated user has an independent Vault and owner-scoped files/folders. PES is not a public cloud-storage service and does not provide public file sharing.
 
 ## Goals
 
@@ -51,10 +51,13 @@ PES is designed as a **single-user system** for its MVP. It is not a public clou
 
 ### Included in the MVP
 
-- Single-user initial setup and authentication.
+- Bootstrap Admin setup and authentication.
+- Admin-managed USER accounts, one-time expiring invitations, activation, disable/re-enable, and session revocation.
+- Self-service password change with same-Master-Key re-wrapping and session revocation.
 - Independent sessions for authenticated devices.
-- Shared backend Vault state.
-- Vault lock and unlock lifecycle.
+- Independent per-user Vault state and Master Key lifecycle.
+- Role-scoped audit listing with secret/private-metadata filtering.
+- Owner-scoped files and folders with Admin isolation.
 - Server-side authenticated file encryption.
 - AES-256-GCM encryption.
 - Argon2id-based key derivation.
@@ -68,7 +71,8 @@ PES is designed as a **single-user system** for its MVP. It is not a public clou
 
 ### Explicitly excluded from the MVP
 
-- Multi-user accounts and role-based access control.
+- Additional Admins or role promotion.
+- Account deletion.
 - Public or externally accessible file sharing.
 - Internet-facing deployment.
 - Distributed or multi-server storage.
@@ -82,7 +86,10 @@ These exclusions are deliberate scope constraints, not promises that the feature
 
 ## Architecture
 
-PES uses a modular-monolith backend. The Go application owns authentication, Vault state, encryption, metadata, and file operations. The Vue application is delivered through Caddy, which also reverse-proxies API requests to the backend.
+PES uses a modular-monolith backend. The Go application owns authentication, Vault state, encryption, metadata, and file operations. Two separately built Vue applications are delivered through Caddy, which also reverse-proxies same-origin `/api` requests to the backend:
+
+- **User site** at `https://<PES_HOST>` — storage, account, recovery, activation, and personal activity.
+- **Admin site** at `https://admin.<PES_HOST>` — account management, one-time invitations, and the full safe audit ledger. It has its own host-scoped session cookie.
 
 ```text
 +----------------------+       HTTPS / LAN       +----------------------+
@@ -112,9 +119,10 @@ PES uses a modular-monolith backend. The Go application owns authentication, Vau
 
 | Component | Responsibility |
 |---|---|
-| Vue frontend | Login and file-management user interface |
-| Caddy | HTTPS termination, static frontend delivery, API reverse proxy |
-| Go backend | Authentication, sessions, Vault lifecycle, encryption, file APIs |
+| User Site | User login, activation, recovery, encrypted files/folders, account, and personal activity |
+| Admin Site | Separately hosted Admin SPA for accounts, one-time invitations, and safe audit ledger |
+| Caddy | HTTPS termination, dual static frontend delivery, same-origin `/api` reverse proxy |
+| Go backend | Authentication, sessions, per-user Vault lifecycle, encryption, Admin/account management, audit, and file APIs |
 | SQLite | User, Vault, file, folder, and related metadata |
 | Local filesystem | Encrypted file objects and application data |
 | Docker Compose | Local service orchestration |
@@ -182,11 +190,15 @@ pes/
 │   │       └── migrations/
 │   │           ├── 001_initial_schema.sql
 │   │           ├── 002_auth_vault_schema.sql
-│   │           └── 003_recovery_kdf.sql
+│   │           ├── 003_recovery_kdf.sql
+│   │           ├── 004_file_storage.sql
+│   │           └── 005_multi_user_schema.sql
 │   ├── go.mod
 │   └── ...
 ├── frontend/
-│   ├── src/
+│   ├── src/            # User site SPA
+│   ├── admin/src/      # Admin SPA (built to dist-admin/)
+│   ├── shared/         # Design tokens, shared styles, icons, formatting
 │   ├── package.json
 │   └── ...
 ├── deploy/
@@ -195,6 +207,8 @@ pes/
 ├── .dockerignore
 ├── .env.example
 ├── .gitignore
+├── DESIGN.md
+├── PRODUCT.md
 ├── docker-compose.yml
 ├── Makefile
 └── README.md
@@ -226,11 +240,20 @@ go test ./...
 In another terminal:
 
 ```bash
-# Frontend
+# Frontend (user site on http://localhost:5173)
 cd frontend
 npm install
 npm run dev
 ```
+
+In a third terminal, start the Admin site on `http://localhost:5174`:
+
+```bash
+cd frontend
+npm run dev:admin
+```
+
+Both Vite dev servers proxy `/api` to `http://localhost:8080`. For local non-container development, set `PES_APP_ORIGIN=http://localhost:5173` and `PES_ADMIN_ORIGIN=http://localhost:5174` for the backend. When `PES_ADMIN_ORIGIN` is omitted, the backend derives `admin.<PES_APP_ORIGIN host>` as the allowed Admin origin.
 
 Check the backend and frontend configuration for their actual ports and environment-variable requirements. Do not assume the example commands configure production HTTPS.
 
@@ -260,7 +283,7 @@ Do not add `-v` unless you intentionally want to remove named volumes. Before de
 
 ## LAN and HTTPS access
 
-Caddy is configured as the HTTPS entry point and reverse proxy. The deployment has used an internal TLS certificate for private-network access.
+Caddy is configured as the HTTPS entry point and reverse proxy for both the user site (`https://<PES_HOST>`) and the Admin site (`https://admin.<PES_HOST>`), using an internal TLS certificate for private-network access. Configure local DNS or hosts entries for both hostnames; both must resolve to the PES host.
 
 A private/internal CA certificate is not automatically trusted by every client device. Each client must trust the relevant CA certificate before browsers will accept the certificate without warnings. Keep the CA private key secret; never distribute it to client devices.
 
@@ -298,18 +321,21 @@ Status is intentionally separated from the target design.
 | Repository skeleton | Completed |
 | Go backend health endpoint | Implemented |
 | Vue frontend and backend health connection | Implemented |
-| SQLite and initial migration | Implemented |
+| SQLite and migrations 001–005 | Implemented |
 | Docker Compose foundation | Implemented |
 | Caddy LAN HTTPS routing | Configured and tested in the development environment |
-| Authentication and Vault | Phase 2 implementation in progress |
-| Encryption engine | Planned after Phase 2 |
-| File storage API and preview | Planned |
+| Authentication, sessions, recovery, and per-user Vault | Backend implemented and tested; Recovery Key rotation and explicit Vault lock/unlock APIs are future items |
+| Multi-user Admin, invitations, password change, audit | Backend implemented and tested; frozen contract in `docs/API.md` |
+| Encryption engine and owner-scoped file/folder APIs | Backend implemented and tested |
+| Multi-user frontend experience | User site and separately hosted Admin SPA integrated with the frozen API contract |
+| Frontend unit/component tests | Implemented with Vitest, `@vue/test-utils`, and jsdom for both apps |
 | Full security/release validation | Pending |
 
 A planned feature must not be described as implemented until its code and tests exist.
 
 ## Documentation
 
+- [Design System](DESIGN.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security Model](docs/SECURITY.md)
 - [Deployment Guide](docs/DEPLOYMENT.md)
@@ -340,9 +366,7 @@ See [Limitations](docs/LIMITATIONS.md).
 
 ## Roadmap
 
-1. Complete authentication, session management, recovery, and Vault lifecycle.
-2. Implement and test the AES-256-GCM encryption engine and key wrapping.
-3. Implement encrypted object storage and file APIs.
-4. Complete the frontend file-management experience.
-5. Perform security, integration, backup, and restore testing.
-6. Prepare an MVP release and deployment documentation.
+1. Extend backend event coverage and add remaining Vault lifecycle controls (recovery-key rotation, explicit lock/unlock APIs).
+2. Continue accessibility and browser verification with committed end-to-end tests.
+3. Perform full security, integration, backup, and restore validation.
+4. Prepare an MVP release and deployment documentation.

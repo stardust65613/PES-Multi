@@ -27,18 +27,25 @@ const (
 	sqliteTimeFormat = "2006-01-02 15:04:05"
 )
 
-// Khai báo interface ở đây.
 type AuthRepository interface {
 	SetupRepository
 
 	GetUserByUsername(ctx context.Context, username string) (*User, error)
 	GetUserByID(ctx context.Context, userID string) (*User, error)
+
 	GetVaultMetadata(ctx context.Context) (*VaultMetadata, error)
+	GetVaultMetadataForUser(
+		ctx context.Context,
+		userID string,
+	) (*VaultMetadata, error)
 
 	CreateSession(ctx context.Context, session Session) error
 	GetActiveSession(ctx context.Context, tokenHash string) (*Session, error)
 	RevokeSession(ctx context.Context, tokenHash string) error
+
 	CountActiveSessions(ctx context.Context) (int, error)
+	CountActiveSessionsForUser(ctx context.Context, userID string) (int, error)
+
 	UpdateSessionActivity(ctx context.Context, tokenHash string) error
 	UpdateCredentialsAfterRecovery(
 		ctx context.Context,
@@ -65,6 +72,8 @@ type RecoveryInput struct {
 type LoginResult struct {
 	UserID    string
 	Username  string
+	Role      string
+	Status    string
 	Token     string
 	ExpiresAt time.Time
 }
@@ -72,6 +81,8 @@ type LoginResult struct {
 type MeResult struct {
 	UserID        string
 	Username      string
+	Role          string
+	Status        string
 	ExpiresAt     string
 	VaultUnlocked bool
 }
@@ -81,6 +92,7 @@ func (s *Service) authRepository() (AuthRepository, error) {
 	if !ok {
 		return nil, errors.New("repository does not support authentication")
 	}
+
 	return repo, nil
 }
 
@@ -113,7 +125,12 @@ func (s *Service) Login(
 		return nil, fmt.Errorf("get login user: %w", err)
 	}
 
-	// Password verifier parameters are fixed by the Setup implementation.
+	// Only ACTIVE accounts may authenticate.
+	// Use a generic credential error to avoid exposing account status.
+	if user.Status != "ACTIVE" {
+		return nil, ErrInvalidCredentials
+	}
+
 	passwordParams := pescrypto.DefaultArgon2Params()
 
 	valid, err := pescrypto.VerifyPassword(
@@ -129,9 +146,10 @@ func (s *Service) Login(
 		return nil, ErrInvalidCredentials
 	}
 
-	metadata, err := repo.GetVaultMetadata(ctx)
+	// Load the Vault belonging to this user only.
+	metadata, err := repo.GetVaultMetadataForUser(ctx, user.ID)
 	if err != nil {
-		return nil, fmt.Errorf("get Vault metadata: %w", err)
+		return nil, fmt.Errorf("get user Vault metadata: %w", err)
 	}
 
 	if metadata.KDFAlgorithm != pescrypto.KDFAlgorithmArgon2id {
@@ -168,7 +186,6 @@ func (s *Service) Login(
 	}
 	defer clearBytes(masterKey)
 
-	// Generate a cryptographically random session token.
 	tokenBytes, err := pescrypto.RandomBytes(32)
 	if err != nil {
 		return nil, fmt.Errorf("generate session token: %w", err)
@@ -190,19 +207,25 @@ func (s *Service) Login(
 		ExpiresAt: expiresAt.Format(sqliteTimeFormat),
 	}
 
+	// Repository enforces ACTIVE status when creating the session.
 	if err := repo.CreateSession(ctx, session); err != nil {
+		if errors.Is(err, ErrUserNotActive) {
+			return nil, ErrInvalidCredentials
+		}
 		return nil, fmt.Errorf("create session: %w", err)
 	}
 
-	// Unlock only after the session has been persisted.
-	if err := s.vault.Unlock(masterKey); err != nil {
+	// Unlock only this user's Vault after the session is persisted.
+	if err := s.vault.UnlockForUser(user.ID, masterKey); err != nil {
 		_ = repo.RevokeSession(ctx, tokenHash)
-		return nil, fmt.Errorf("unlock Vault: %w", err)
+		return nil, fmt.Errorf("unlock user Vault: %w", err)
 	}
 
 	return &LoginResult{
 		UserID:    user.ID,
 		Username:  user.Username,
+		Role:      user.Role,
+		Status:    user.Status,
 		Token:     token,
 		ExpiresAt: expiresAt,
 	}, nil
@@ -214,6 +237,10 @@ func (s *Service) GetMe(
 ) (*MeResult, error) {
 	if token == "" {
 		return nil, ErrInvalidSession
+	}
+
+	if s.repo == nil || s.vault == nil {
+		return nil, errors.New("authentication service unavailable")
 	}
 
 	repo, err := s.authRepository()
@@ -237,11 +264,14 @@ func (s *Service) GetMe(
 		return nil, fmt.Errorf("get session user: %w", err)
 	}
 
+	// Report the Vault state belonging to the session owner.
 	return &MeResult{
 		UserID:        user.ID,
 		Username:      user.Username,
+		Role:          user.Role,
+		Status:        user.Status,
 		ExpiresAt:     session.ExpiresAt,
-		VaultUnlocked: s.vault.IsUnlocked(),
+		VaultUnlocked: s.vault.IsUnlockedForUser(session.UserID),
 	}, nil
 }
 
@@ -256,6 +286,10 @@ func (s *Service) Logout(
 		return nil
 	}
 
+	if s.repo == nil || s.vault == nil {
+		return errors.New("authentication service unavailable")
+	}
+
 	repo, err := s.authRepository()
 	if err != nil {
 		return err
@@ -264,17 +298,33 @@ func (s *Service) Logout(
 	tokenHashBytes := sha256.Sum256([]byte(token))
 	tokenHash := hex.EncodeToString(tokenHashBytes[:])
 
-	if err := repo.RevokeSession(ctx, tokenHash); err != nil {
-		return err
+	// Resolve the session before revoking it so we know which
+	// user's Vault may need to be locked.
+	session, err := repo.GetActiveSession(ctx, tokenHash)
+	if errors.Is(err, ErrSessionNotFound) {
+		// Preserve idempotent logout behavior.
+		return nil
 	}
-
-	activeSessions, err := repo.CountActiveSessions(ctx)
 	if err != nil {
-		return fmt.Errorf("count active sessions: %w", err)
+		return fmt.Errorf("get session before logout: %w", err)
 	}
 
+	if err := repo.RevokeSession(ctx, tokenHash); err != nil {
+		return fmt.Errorf("revoke session: %w", err)
+	}
+
+	// Count only sessions belonging to the same user.
+	activeSessions, err := repo.CountActiveSessionsForUser(
+		ctx,
+		session.UserID,
+	)
+	if err != nil {
+		return fmt.Errorf("count user active sessions: %w", err)
+	}
+
+	// Do not affect any other user's Vault.
 	if activeSessions == 0 {
-		s.vault.Lock()
+		s.vault.LockUser(session.UserID)
 	}
 
 	return nil
@@ -305,7 +355,7 @@ func (s *Service) Recover(
 		return err
 	}
 
-	// 1. Find the administrator.
+	// 1. Find the account.
 	user, err := repo.GetUserByUsername(ctx, username)
 	if errors.Is(err, ErrUserNotFound) {
 		return ErrInvalidRecoveryCredentials
@@ -314,10 +364,17 @@ func (s *Service) Recover(
 		return fmt.Errorf("get recovery user: %w", err)
 	}
 
-	// 2. Load the existing Vault metadata.
-	metadata, err := repo.GetVaultMetadata(ctx)
+	// Recovery is allowed only for ACTIVE accounts.
+	// PENDING and DISABLED accounts must use their respective
+	// account-management workflows instead.
+	if user.Status != "ACTIVE" {
+		return ErrInvalidRecoveryCredentials
+	}
+
+	// 2. Load this user's Vault metadata only.
+	metadata, err := repo.GetVaultMetadataForUser(ctx, user.ID)
 	if err != nil {
-		return fmt.Errorf("get recovery Vault metadata: %w", err)
+		return fmt.Errorf("get user recovery Vault metadata: %w", err)
 	}
 
 	if metadata.KDFAlgorithm != pescrypto.KDFAlgorithmArgon2id {
@@ -402,7 +459,9 @@ func (s *Service) Recover(
 		KeyVersion:         metadata.KeyVersion,
 	}
 
-	// 9. Atomically update credentials and revoke all sessions.
+	// 9. Atomically update credentials and revoke only this
+	// user's sessions. Repository also enforces ACTIVE status
+	// inside its transaction.
 	if err := repo.UpdateCredentialsAfterRecovery(
 		ctx,
 		user.ID,
@@ -410,12 +469,15 @@ func (s *Service) Recover(
 		passwordSalt,
 		updatedMetadata,
 	); err != nil {
+		if errors.Is(err, ErrUserNotActive) {
+			return ErrInvalidRecoveryCredentials
+		}
 		return fmt.Errorf("persist recovered credentials: %w", err)
 	}
 
-	// 10. Lock the Vault after successful recovery.
-	// All previously active sessions have been revoked.
-	s.vault.Lock()
+	// 10. Lock only this user's Vault after successful recovery.
+	// Other users' Vaults remain unlocked.
+	s.vault.LockUser(user.ID)
 
 	return nil
 }

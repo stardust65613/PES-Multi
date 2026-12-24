@@ -1,0 +1,189 @@
+name: Backend Go Test
+description: Run Go vet, tests with JSON/coverage output, upload 1-day artifact, and upsert PR comment
+
+inputs:
+  working-directory:
+    description: Backend directory path
+    required: false
+    default: backend
+  artifact-retention-days:
+    description: Artifact retention in days
+    required: false
+    default: "1"
+  github-token:
+    description: GitHub token for PR comments
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: ${{ inputs.working-directory }}/go.mod
+        cache-dependency-path: ${{ inputs.working-directory }}/go.sum
+
+    - name: Run Go vet & tests (JSON + coverage)
+      id: run_tests
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      continue-on-error: true
+      env:
+        CI: "true"
+      run: |
+        rm -rf test-results
+        mkdir -p test-results
+
+        set +e
+        go vet ./... > test-results/vet.txt 2>&1
+        VET_EXIT=$?
+
+        go test -race -coverprofile=test-results/coverage.out -json ./... > test-results/go-test.json 2> test-results/go-test-stderr.txt
+        TEST_EXIT=$?
+        set -e
+
+        if [ -f test-results/coverage.out ]; then
+          go tool cover -func=test-results/coverage.out > test-results/coverage-func.txt || true
+        fi
+
+        printf '%s\n' "$VET_EXIT" > test-results/vet.exit
+        printf '%s\n' "$TEST_EXIT" > test-results/test.exit
+
+        if [ "$VET_EXIT" -ne 0 ] \vert{}\vert{} [ "$TEST_EXIT" -ne 0 ]; then
+          exit 1
+        fi
+
+    - name: Build backend test summary
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        RUN_OUTCOME: ${{ steps.run_tests.outcome }}
+      run: |
+        python3 - <<'PY'
+        import json, re
+        from pathlib import Path
+
+        res_dir = Path("test-results")
+        vet_exit = int((res_dir / "vet.exit").read_text().strip()) if (res_dir / "vet.exit").exists() else 1
+        test_exit = int((res_dir / "test.exit").read_text().strip()) if (res_dir / "test.exit").exists() else 1
+
+        vet_text = (res_dir / "vet.txt").read_text(errors="replace").strip() if (res_dir / "vet.txt").exists() else ""
+        stderr_text = (res_dir / "go-test-stderr.txt").read_text(errors="replace").strip() if (res_dir / "go-test-stderr.txt").exists() else ""
+
+        events = []
+        json_path = res_dir / "go-test.json"
+        if json_path.exists():
+            for line in json_path.read_text(errors="replace").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    events.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+
+        pkgs = {}
+        failed_tests = []
+        seen_failed_tests = set()
+        tests_pass = tests_fail = tests_skip = 0
+
+        for ev in events:
+            pkg = ev.get("Package") or "(root)"
+            action = ev.get("Action")
+            test_name = ev.get("Test")
+            pkgs.setdefault(pkg, "unknown")
+            if test_name is None:
+                if action in ("pass", "fail", "skip"):
+                    pkgs[pkg] = action
+            else:
+                if action == "pass":
+                    tests_pass += 1
+                elif action == "fail":
+                    tests_fail += 1
+                    key = (pkg, test_name)
+                    if key not in seen_failed_tests:
+                        seen_failed_tests.add(key)
+                        failed_tests.append(f"{pkg} :: {test_name}")
+                elif action == "skip":
+                    tests_skip += 1
+
+        pkg_fail = sum(1 for v in pkgs.values() if v == "fail")
+        pkg_pass = sum(1 for v in pkgs.values() if v == "pass")
+
+        cov = "n/a"
+        cov_file = res_dir / "coverage-func.txt"
+        if cov_file.exists():
+            m = re.search(r"total:\s+\(statements\)\s+([0-9.]+%)", cov_file.read_text(errors="replace"))
+            if m:
+                cov = m.group(1)
+
+        status = "PASS" if (vet_exit == 0 and test_exit == 0) else "FAIL"
+
+        lines = [
+            "<!-- ci-report:backend -->",
+            f"### Backend Go Test Report — **{status}**",
+            "",
+            "| Metric | Value |",
+            "| --- | --- |",
+            f"| `go vet` | `{'PASS' if vet_exit == 0 else f'FAIL ({vet_exit})'}` |",
+            f"| Packages (pass / fail) | {pkg_pass} / {pkg_fail} |",
+            f"| Tests (pass / fail / skip) | {tests_pass} / {tests_fail} / {tests_skip} |",
+            f"| Coverage (statements) | `{cov}` |",
+        ]
+
+        failed_pkgs = [k for k, v in sorted(pkgs.items()) if v == "fail"]
+        if failed_pkgs:
+            lines += ["", "**Failed packages:**", *[f"- `{p}`" for p in failed_pkgs[:15]]]
+        if failed_tests:
+            lines += ["", "**Failed tests:**", *[f"- `{t}`" for t in failed_tests[:15]]]
+        if vet_exit != 0 and vet_text:
+            lines += ["", "<details><summary>go vet output</summary>", "", "```text", vet_text[-2500:], "```", "</details>"]
+        if test_exit != 0 and stderr_text:
+            lines += ["", "<details><summary>go test stderr (tail)</summary>", "", "```text", stderr_text[-2500:], "```", "</details>"]
+
+        (res_dir / "summary.md").write_text("\n".join(lines) + "\n")
+        PY
+
+        if [ "${{ steps.run_tests.outcome }}" != "success" ]; then
+          exit 1
+        fi
+
+    - name: Upload backend test artifact
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: backend-go-report
+        path: ${{ inputs.working-directory }}/test-results/
+        retention-days: ${{ inputs.artifact-retention-days }}
+        if-no-files-found: warn
+
+    - name: Upsert PR comment
+      if: always() && github.event_name == 'pull_request'
+      uses: actions/github-script@v7
+      env:
+        REPORT_PATH: ${{ inputs.working-directory }}/test-results/summary.md
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const fs = require('fs');
+          const marker = '<!-- ci-report:backend -->';
+          const path = process.env.REPORT_PATH;
+          if (!fs.existsSync(path)) return;
+          const body = fs.readFileSync(path, 'utf8').slice(0, 60000);
+          const { owner, repo } = context.repo;
+          const issue_number = context.issue.number;
+
+          const comments = await github.paginate(github.rest.issues.listComments, {
+            owner, repo, issue_number, per_page: 100,
+          });
+          const existing = comments.find((c) => c.body && c.body.includes(marker));
+          if (existing) {
+            await github.rest.issues.updateComment({
+              owner, repo, comment_id: existing.id, body,
+            });
+          } else {
+            await github.rest.issues.createComment({
+              owner, repo, issue_number, body,
+            });
+          }

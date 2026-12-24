@@ -92,7 +92,7 @@ export const useFoldersStore = defineStore('folders', () => {
       folders.value = Array.isArray(data) ? data : []
     } catch (err) {
       error.value =
-        err instanceof Error ? err.message : 'Không thể tải danh sách folder.'
+        err instanceof Error ? err.message : 'Could not load folders.'
     } finally {
       loading.value = false
     }

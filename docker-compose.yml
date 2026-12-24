@@ -12,6 +12,7 @@ services:
       DATABASE_PATH: ${DATABASE_PATH:-/data/database/pes.db}
       STORAGE_PATH: ${STORAGE_PATH:-/data/storage}
       PES_APP_ORIGIN: ${PES_APP_ORIGIN:?PES_APP_ORIGIN is required}
+      PES_ADMIN_ORIGIN: ${PES_ADMIN_ORIGIN:-}
 
     volumes:
       - pes_multi_data:/data

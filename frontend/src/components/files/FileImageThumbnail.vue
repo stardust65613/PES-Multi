@@ -39,13 +39,12 @@ watch(
     try {
       const { blob, contentType } = await filesStore.loadPreview(fileId)
 
-      // Bỏ qua kết quả của request cũ nếu người dùng đã chuyển file.
       if (currentRequest !== requestId) return
 
       const kind = resolvePreviewKind(contentType || props.file.mime_type)
 
       if (kind !== 'image') {
-        throw new Error('Nội dung trả về không phải ảnh hợp lệ.')
+        throw new Error('Preview response is not an allowed image.')
       }
 
       objectUrl.value = URL.createObjectURL(blob)
@@ -72,7 +71,7 @@ onBeforeUnmount(() => {
   <button
     type="button"
     class="thumbnail"
-    :aria-label="`Xem ảnh ${file.original_name}`"
+    :aria-label="`Preview image ${file.original_name}`"
     :disabled="loading || error || !objectUrl"
     @click="emit('click', file)"
   >
@@ -83,20 +82,16 @@ onBeforeUnmount(() => {
       class="thumbnail-image"
     />
 
-    <span v-else-if="loading" class="thumbnail-placeholder">
-      Đang tải ảnh...
-    </span>
+    <span v-else-if="loading" class="thumbnail-placeholder">…</span>
 
-    <span v-else class="thumbnail-placeholder">
-      Không thể tải ảnh
-    </span>
+    <span v-else class="thumbnail-placeholder">No preview</span>
   </button>
 </template>
 
 <style scoped>
 .thumbnail {
-  width: 72px;
-  height: 56px;
+  width: 58px;
+  height: 42px;
   padding: 0;
   overflow: hidden;
   display: flex;
@@ -104,8 +99,13 @@ onBeforeUnmount(() => {
   justify-content: center;
   flex-shrink: 0;
   background: var(--surface-muted);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--line);
+  border-radius: 2px;
   cursor: pointer;
+}
+
+.thumbnail:hover:not(:disabled) {
+  border-color: var(--moss);
 }
 
 .thumbnail:disabled {
@@ -119,9 +119,10 @@ onBeforeUnmount(() => {
 }
 
 .thumbnail-placeholder {
-  padding: 4px;
-  color: var(--text-muted);
-  font-size: 10px;
+  padding: 3px;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  line-height: 1.15;
   text-align: center;
 }
 </style>

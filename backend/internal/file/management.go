@@ -32,6 +32,17 @@ func (s *Service) ListMetadata(
 	return s.repo.ListFileMetadata(ctx, userID)
 }
 
+func (s *Service) UpdateFile(
+	ctx context.Context,
+	input UpdateFileInput,
+) (*FileMetadata, error) {
+	if s == nil || s.repo == nil {
+		return nil, ErrInvalidFileMetadata
+	}
+
+	return s.repo.UpdateFile(ctx, input)
+}
+
 func (s *Service) CreateFolder(
 	ctx context.Context,
 	input CreateFolderInput,

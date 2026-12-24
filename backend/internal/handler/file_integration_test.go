@@ -147,10 +147,17 @@ func newFileAPITestEnvironment(
 	}
 
 	if unlockVault {
-		if err := vaultManager.Unlock(integrationMasterKey); err != nil {
-			t.Fatalf("unlock vault: %v", err)
+		if err := vaultManager.UnlockForUser(
+			integrationUserID,
+			integrationMasterKey,
+		); err != nil {
+			t.Fatalf("unlock user Vault: %v", err)
 		}
 	}
+
+	t.Cleanup(func() {
+		vaultManager.LockAll()
+	})
 
 	fileService := file.NewService(
 		repository,
@@ -340,7 +347,7 @@ func TestFileAPI_VaultLocked(t *testing.T) {
 			}
 
 			// Simulate the Vault being locked after login/session creation.
-			env.vault.Lock()
+			env.vault.LockUser(integrationUserID)
 
 			var body *bytes.Buffer
 			var contentType string
@@ -503,6 +510,12 @@ func TestFileAPI_CannotAccessAnotherUsersFile(t *testing.T) {
 	// a single-admin constraint through idx_users_single_admin.
 	const userBID = "user-002"
 	const tokenB = "user-b-session-token"
+
+	userBMasterKey := bytes.Repeat([]byte{0x24}, 32)
+
+	if err := env.vault.UnlockForUser(userBID, userBMasterKey); err != nil {
+		t.Fatalf("unlock User B Vault: %v", err)
+	}
 
 	tokenHashBytes := sha256.Sum256([]byte(tokenB))
 	tokenHash := hex.EncodeToString(tokenHashBytes[:])

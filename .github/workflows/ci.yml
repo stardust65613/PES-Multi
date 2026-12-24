@@ -111,7 +111,7 @@ jobs:
             suffix: backend
           - service: web
             context: .
-            file: ./deploy/Dockerfile
+            file: ./deploy/caddy/Dockerfile
             suffix: web
     steps:
       - name: Checkout

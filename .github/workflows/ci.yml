@@ -117,6 +117,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Debug deploy directory
+        if: matrix.service == 'web'
+        shell: bash
+        run: |
+          pwd
+          ls -la
+          ls -la deploy || true
+
       - name: Normalize image repository to lowercase
         id: repo
         shell: bash

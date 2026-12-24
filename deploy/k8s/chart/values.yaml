@@ -1,0 +1,104 @@
+global:
+  # Dùng để gắn tag env nếu cần (dev, staging, prod)
+  environment: dev
+
+nameOverride: ""
+fullnameOverride: ""
+
+# Secret / config cho image pull (để trống nếu package public trên ghcr.io)
+imagePullSecrets: []
+
+backend:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/stardust65613/pes-multi-backend
+    tag: "dev"
+    pullPolicy: IfNotPresent
+  port: 8080
+  # Đổi theo biến môi trường thực tế của Go backend
+  env:
+    LOG_LEVEL: "info"
+    SQLITE_PATH: "/data/pes.db"
+  # Nếu có Secret (JWT key, Argon2 pepper, v.v.), khai báo tên Secret đã tạo sẵn trong namespace
+  existingSecret: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 300m
+      memory: 192Mi
+  livenessProbe:
+    enabled: true
+    path: /health
+    initialDelaySeconds: 10
+    periodSeconds: 15
+  readinessProbe:
+    enabled: true
+    path: /health
+    initialDelaySeconds: 5
+    periodSeconds: 10
+
+persistence:
+  enabled: true
+  # Để trống để dùng default StorageClass của cluster local (minikube/k3s/kind)
+  storageClassName: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 1Gi
+  mountPath: /data
+
+web:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/stardust65613/pes-multi-web
+    tag: "dev"
+    pullPolicy: IfNotPresent
+  port: 80
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+  livenessProbe:
+    enabled: true
+    path: /
+    initialDelaySeconds: 5
+    periodSeconds: 15
+  readinessProbe:
+    enabled: true
+    path: /
+    initialDelaySeconds: 3
+    periodSeconds: 10
+
+# Tùy chọn override Caddyfile theo môi trường
+caddyConfig:
+  enabled: false
+  mountPath: /etc/caddy/Caddyfile
+  subPath: Caddyfile
+  content: |
+    :80 {
+      log {
+        output stdout
+        format json
+      }
+      handle /api/* {
+        reverse_proxy {{ include "pes-multiuser.backendFullname" . }}:{{ .Values.backend.port }}
+      }
+      handle {
+        root * /srv
+        try_files {path} /index.html
+        file_server
+      }
+    }
+
+ingress:
+  enabled: true
+  className: ""
+  host: pes-multi.home.arpa
+  path: /
+  pathType: Prefix
+  annotations: {}
+  tls: []

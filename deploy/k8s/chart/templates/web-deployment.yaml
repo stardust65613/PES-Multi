@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "pes-multiuser.webFullname" . }}
+  labels:
+    {{- include "pes-multiuser.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  replicas: {{ .Values.web.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "pes-multiuser.webSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "pes-multiuser.webSelectorLabels" . | nindent 8 }}
+        app.kubernetes.io/part-of: pes-multiuser
+        app.kubernetes.io/environment: {{ .Values.global.environment }}
+      {{- if .Values.caddyConfig.enabled }}
+      annotations:
+        checksum/caddyfile: {{ tpl .Values.caddyConfig.content . | sha256sum }}
+      {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: web
+          image: "{{ .Values.web.image.repository }}:{{ .Values.web.image.tag }}"
+          imagePullPolicy: {{ .Values.web.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.web.port }}
+              protocol: TCP
+          {{- if .Values.caddyConfig.enabled }}
+          volumeMounts:
+            - name: caddyfile
+              mountPath: {{ .Values.caddyConfig.mountPath }}
+              subPath: {{ .Values.caddyConfig.subPath }}
+              readOnly: true
+          {{- end }}
+          {{- if .Values.web.livenessProbe.enabled }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.web.livenessProbe.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.web.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.web.livenessProbe.periodSeconds }}
+          {{- end }}
+          {{- if .Values.web.readinessProbe.enabled }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.web.readinessProbe.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.web.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.web.readinessProbe.periodSeconds }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.web.resources | nindent 12 }}
+      {{- if .Values.caddyConfig.enabled }}
+      volumes:
+        - name: caddyfile
+          configMap:
+            name: {{ include "pes-multiuser.webFullname" . }}-caddyfile
+      {{- end }}

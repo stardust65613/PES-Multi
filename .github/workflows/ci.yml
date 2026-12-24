@@ -93,7 +93,7 @@ jobs:
           echo "All CI checks passed."
 
   
-    docker-build:
+  docker-build:
     name: docker-build
     needs: [ci-gate]
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'

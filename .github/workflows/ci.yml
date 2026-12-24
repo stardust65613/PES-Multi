@@ -92,6 +92,7 @@ jobs:
           fi
           echo "All CI checks passed."
 
+  
   docker-build:
     name: docker-build
     needs: [ci-gate]
@@ -107,14 +108,21 @@ jobs:
           - service: backend
             context: ./backend
             file: ./backend/Dockerfile
-            image: ghcr.io/${{ github.repository }}-backend
+            suffix: backend
           - service: web
             context: .
             file: ./deploy/Dockerfile
-            image: ghcr.io/${{ github.repository }}-web
+            suffix: web
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Normalize image repository to lowercase
+        id: repo
+        shell: bash
+        run: |
+          LOWER=$(printf '%s' "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          echo "repo=$LOWER" >> "$GITHUB_OUTPUT"
 
       - name: Build and push ${{ matrix.service }} image
         uses: ./.github/actions/docker-image-build
@@ -125,7 +133,8 @@ jobs:
           service: ${{ matrix.service }}
           context: ${{ matrix.context }}
           dockerfile: ${{ matrix.file }}
-          image: ${{ matrix.image }}
+          image: ${{ env.REGISTRY }}/${{ steps.repo.outputs.repo }}-${{ matrix.suffix }}
           tags: |
-            ${{ matrix.image }}:${{ github.sha }}
-            ${{ matrix.image }}:${{ github.ref_name }}
+            ${{ env.REGISTRY }}/${{ steps.repo.outputs.repo }}-${{ matrix.suffix }}:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ steps.repo.outputs.repo }}-${{ matrix.suffix }}:${{ github.ref_name }}
+

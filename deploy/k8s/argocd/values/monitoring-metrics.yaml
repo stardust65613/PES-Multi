@@ -10,9 +10,22 @@ kubeScheduler:
 kubeProxy:
   enabled: false
 
+# Tránh lỗi annotation CRD quá lớn & giảm kẹt job khi Argo CD sync
+crds:
+  enabled: true
+prometheusOperator:
+  admissionWebhooks:
+    enabled: false
+    patch:
+      enabled: false
+
 prometheus:
   prometheusSpec:
     retention: 2d
+    retentionSize: "6GB"
+    # Cho phép scrape ServiceMonitor/PodMonitor ngoài release (vd: backend/caddy của PES-Multi)
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
     resources:
       requests:
         cpu: 100m
@@ -20,8 +33,26 @@ prometheus:
       limits:
         cpu: 500m
         memory: 768Mi
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: local-path
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 8Gi
 
 grafana:
+  # Đặt password qua Secret/SealedSecret/ExternalSecret ở thực tế; tránh hardcode plaintext trong Git
+  admin:
+    existingSecret: ""
+    userKey: admin-user
+    passwordKey: admin-password
+  persistence:
+    enabled: true
+    storageClassName: local-path
+    accessModes: ["ReadWriteOnce"]
+    size: 2Gi
   resources:
     requests:
       cpu: 50m
@@ -29,3 +60,10 @@ grafana:
     limits:
       cpu: 250m
       memory: 256Mi
+  ingress:
+    enabled: false
+    ingressClassName: traefik
+    hosts:
+      - grafana.home.arpa
+    path: /
+    pathType: Prefix

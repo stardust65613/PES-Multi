@@ -1,7 +1,41 @@
 controller:
   type: daemonset
 
+serviceAccount:
+  create: true
+
+rbac:
+  create: true
+
 alloy:
+  mounts:
+    varlog: true
+    dockerContainers: false
+  extraVolumes:
+    - name: var-log-pods
+      hostPath:
+        path: /var/log/pods
+    - name: var-log-containers
+      hostPath:
+        path: /var/log/containers
+    - name: alloy-data
+      emptyDir: {}
+  extraVolumeMounts:
+    - name: var-log-pods
+      mountPath: /var/log/pods
+      readOnly: true
+    - name: var-log-containers
+      mountPath: /var/log/containers
+      readOnly: true
+    - name: alloy-data
+      mountPath: /var/lib/alloy/data
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
   configMap:
     content: |
       local.file_match "pods" {
@@ -9,10 +43,12 @@ alloy:
           __path__ = "/var/log/pods/*/*/*.log",
         }]
       }
+
       loki.source.file "pods" {
         targets    = local.file_match.pods.targets
         forward_to = [loki.write.local.receiver]
       }
+
       loki.write "local" {
         endpoint {
           url = "http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push"

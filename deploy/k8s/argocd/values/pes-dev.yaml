@@ -19,6 +19,10 @@ backend:
     limits:
       cpu: 300m
       memory: 256Mi
+  livenessProbe:
+    path: /api/health
+  readinessProbe:
+    path: /api/health
 
 persistence:
   enabled: true
@@ -41,6 +45,58 @@ web:
       cpu: 200m
       memory: 128Mi
 
+caddyConfig:
+  enabled: true
+  content: |
+    {
+        debug
+        admin off
+        auto_https disable_redirects
+    }
+
+    (common_http) {
+        encode zstd gzip
+
+        header {
+            X-Content-Type-Options "nosniff"
+            Referrer-Policy "no-referrer"
+            Permissions-Policy "camera=(), microphone=(), geolocation=()"
+            -Server
+        }
+
+        log {
+            output stdout
+            format console
+        }
+
+        @api path /api /api/*
+        handle @api {
+            reverse_proxy pes-dev-pes-multiuser-backend:8080 {
+                header_up Host {host}
+                header_up X-Real-IP {remote_host}
+                header_up X-Forwarded-For {remote_host}
+                header_up X-Forwarded-Proto {http.request.header.X-Forwarded-Proto}
+            }
+        }
+    }
+
+    :80 {
+        import common_http
+
+        @admin host admin.pes-dev.home.arpa
+        handle @admin {
+            root * /srv-admin
+            try_files {path} /index.html
+            file_server
+        }
+
+        handle {
+            root * /srv
+            try_files {path} /index.html
+            file_server
+        }
+    }
+
 ingress:
   enabled: true
   className: "traefik"
@@ -49,3 +105,4 @@ ingress:
   pathType: Prefix
   annotations: {}
   tls: []
+

@@ -25,3 +25,5 @@ spec:
       - CreateNamespace=true
       - Prune=false
       - ApplyOutOfSyncOnly=true
+      - ServerSideApply=true
+      

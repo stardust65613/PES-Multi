@@ -19,7 +19,7 @@ backend:
   env:
     LOG_LEVEL: "info"
     SQLITE_PATH: "/data/pes.db"
-  # Nếu có Secret (JWT key, Argon2 pepper, v.v.), khai báo tên Secret đã tạo sẵn trong namespace
+  # Tên Secret đã tạo sẵn trong namespace (nếu backend có biến bí mật cần nạp qua envFrom)
   existingSecret: ""
   resources:
     requests:

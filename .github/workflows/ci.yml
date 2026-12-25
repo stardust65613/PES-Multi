@@ -3,10 +3,6 @@ name: CI
 on:
   pull_request:
     branches: [main, dev]
-    paths-ignore:
-      - "docs/**"
-      - "**.md"
-      - "deploy/k8s/**"
   push:
     branches: [main, dev]
     paths-ignore:
@@ -26,14 +22,52 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      code_changed: ${{ steps.filter.outputs.code_changed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect code changes
+        id: filter
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            BASE_REF="${{ github.event.pull_request.base.sha }}"
+            HEAD_REF="${{ github.event.pull_request.head.sha }}"
+            git fetch --no-tags --depth=1 origin "${BASE_REF}" "${HEAD_REF}" 2>/dev/null || true
+            FILES=$(git diff --name-only "${BASE_REF}" "${HEAD_REF}")
+          else
+            BEFORE_REF="${{ github.event.before }}"
+            if [[ -z "${BEFORE_REF}" || "${BEFORE_REF}" == "0000000000000000000000000000000000000000" ]]; then
+              FILES=$(git diff-tree --no-commit-id --name-only -r "${{ github.sha }}" 2>/dev/null || true)
+            else
+              git fetch --no-tags --depth=1 origin "${BEFORE_REF}" "${{ github.sha }}" 2>/dev/null || true
+              FILES=$(git diff --name-only "${BEFORE_REF}" "${{ github.sha }}")
+            fi
+          fi
+
+          if [[ -n "${FILES}" ]] && echo "${FILES}" | grep -qvE '^(docs/|deploy/k8s/|.*\.md$)'; then
+            echo "code_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code_changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+
   gitleaks:
     name: gitleaks
+    needs: [changes]
+    if: needs.changes.outputs.code_changed == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          # Tải toàn bộ lịch sử để gitleaks tính được phạm vi commit diff ổn định trên PR/push
           fetch-depth: 0
 
       - name: Run Gitleaks scan
@@ -41,7 +75,8 @@ jobs:
 
   backend-test:
     name: backend-test
-    needs: [gitleaks]
+    needs: [changes, gitleaks]
+    if: needs.changes.outputs.code_changed == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -58,7 +93,8 @@ jobs:
 
   frontend-test:
     name: frontend-test
-    needs: [gitleaks]
+    needs: [changes, gitleaks]
+    if: needs.changes.outputs.code_changed == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -76,23 +112,27 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [gitleaks, backend-test, frontend-test]
+    needs: [changes, gitleaks, backend-test, frontend-test]
     runs-on: ubuntu-latest
     steps:
-      - name: Verify all required checks passed
+      - name: Verify all required checks passed or were skipped
         run: |
-          if [[ "${{ needs.gitleaks.result }}" != "success" || \
-                "${{ needs.backend-test.result }}" != "success" || \
-                "${{ needs.frontend-test.result }}" != "success" ]]; then
-            echo "CI Gate failed:"
-            echo "  gitleaks:      ${{ needs.gitleaks.result }}"
-            echo "  backend-test:  ${{ needs.backend-test.result }}"
-            echo "  frontend-test: ${{ needs.frontend-test.result }}"
-            exit 1
-          fi
-          echo "All CI checks passed."
+          for job in changes gitleaks backend-test frontend-test; do
+            res=""
+            case "$job" in
+              changes)       res="${{ needs.changes.result }}" ;;
+              gitleaks)      res="${{ needs.gitleaks.result }}" ;;
+              backend-test)  res="${{ needs.backend-test.result }}" ;;
+              frontend-test) res="${{ needs.frontend-test.result }}" ;;
+            esac
+            echo "  ${job}: ${res}"
+            if [[ "${res}" != "success" && "${res}" != "skipped" ]]; then
+              echo "CI Gate failed because ${job} ended with '${res}'."
+              exit 1
+            fi
+          done
+          echo "All CI checks passed or skipped as expected."
 
-  
   docker-build:
     name: docker-build
     needs: [ci-gate]
@@ -145,4 +185,3 @@ jobs:
           tags: |
             ${{ env.REGISTRY }}/${{ steps.repo.outputs.repo }}-${{ matrix.suffix }}:${{ github.sha }}
             ${{ env.REGISTRY }}/${{ steps.repo.outputs.repo }}-${{ matrix.suffix }}:${{ github.ref_name }}
-

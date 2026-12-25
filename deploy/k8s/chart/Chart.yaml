@@ -1,0 +1,6 @@
+apiVersion: v2
+name: pes-multiuser
+description: Helm chart dung chung cho 3 moi truong (dev, staging, prod) cua pes-multiuser tren 1 node local
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

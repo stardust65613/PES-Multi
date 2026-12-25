@@ -1,0 +1,33 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring-logs
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: monitoring
+  sources:
+    - repoURL: https://github.com/stardust65613/PES-Multi.git
+      targetRevision: main
+      ref: values
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: loki
+      targetRevision: "6.20.0"
+      helm:
+        valueFiles:
+          - $values/deploy/k8s/argocd/values/monitoring-logs-loki.yaml
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: alloy
+      targetRevision: "0.9.2"
+      helm:
+        valueFiles:
+          - $values/deploy/k8s/argocd/values/monitoring-logs-alloy.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      - Prune=false
+      - ApplyOutOfSyncOnly=true

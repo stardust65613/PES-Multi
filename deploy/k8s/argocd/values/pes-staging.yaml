@@ -1,0 +1,34 @@
+global:
+  environment: staging
+
+backend:
+  replicaCount: 0
+  image:
+    repository: ghcr.io/stardust65613/pes-multi-backend
+    tag: "main"
+  env:
+    LOG_LEVEL: "info"
+    SQLITE_PATH: "/data/pes.db"
+
+persistence:
+  enabled: true
+  storageClassName: "local-path"
+  accessModes:
+    - ReadWriteOnce
+  size: 2Gi
+  mountPath: /data
+
+web:
+  replicaCount: 0
+  image:
+    repository: ghcr.io/stardust65613/pes-multi-web
+    tag: "main"
+
+ingress:
+  enabled: true
+  className: "traefik"
+  host: pes-staging.home.arpa
+  path: /
+  pathType: Prefix
+  annotations: {}
+  tls: []

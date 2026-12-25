@@ -1,0 +1,50 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: pes
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: "Argo CD Project cho he thong pes-multiuser (dev, staging, prod)"
+
+  # Thay URL bang repo thuc te cua ban
+  sourceRepos:
+    - https://github.com/stardust65613/PES-Multi.git
+
+  # Chi cho phep deploy vao dung 3 namespace moi truong tren cluster local
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: pes-dev
+    - server: https://kubernetes.default.svc
+      namespace: pes-staging
+    - server: https://kubernetes.default.svc
+      namespace: pes-prod
+
+  # Chan toan bo resource cap cluster (khong cho app tu tao ClusterRole/CRD...)
+  clusterResourceWhitelist: []
+
+  # Cho phep cac resource cap namespace can thiet cho Web/Caddy, Go backend, PVC, Ingress
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: Secret
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: PersistentVolumeClaim
+    - group: ""
+      kind: ServiceAccount
+    - group: apps
+      kind: Deployment
+    - group: apps
+      kind: StatefulSet
+    - group: networking.k8s.io
+      kind: Ingress
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+
+  # Khong gom quyen RBAC thua; chi tao resource khi that su can
+  orphanedResources:
+    warn: true

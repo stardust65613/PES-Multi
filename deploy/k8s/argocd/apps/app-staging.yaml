@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: pes-staging
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: pes
+  source:
+    repoURL: https://github.com/stardust65613/PES-Multi.git
+    targetRevision: main
+    path: deploy/k8s/chart
+    helm:
+      valueFiles:
+        - ../argocd/values/pes-staging.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: pes-staging
+  syncPolicy:
+    syncOptions:
+      - Prune=false
+      - ApplyOutOfSyncOnly=true

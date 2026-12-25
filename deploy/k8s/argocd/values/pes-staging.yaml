@@ -7,8 +7,11 @@ backend:
     repository: ghcr.io/stardust65613/pes-multi-backend
     tag: "main"
   env:
-    LOG_LEVEL: "info"
+    LOG_LEVEL: "debug"
     SQLITE_PATH: "/data/pes.db"
+    PES_HOST: "pes-dev.home.arpa"
+    PES_APP_ORIGIN: "https://pes-dev.home.arpa"
+    STORAGE_PATH: "/data/storage"
 
 persistence:
   enabled: true

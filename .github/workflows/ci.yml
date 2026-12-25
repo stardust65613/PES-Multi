@@ -30,6 +30,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Detect code changes
         id: filter
@@ -38,16 +40,24 @@ jobs:
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
             BASE_REF="${{ github.event.pull_request.base.sha }}"
             HEAD_REF="${{ github.event.pull_request.head.sha }}"
+            git fetch --no-tags --depth=1 origin "${BASE_REF}" "${HEAD_REF}" 2>/dev/null || true
             FILES=$(git diff --name-only "${BASE_REF}" "${HEAD_REF}")
           else
-            FILES=$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" 2>/dev/null || true)
+            BEFORE_REF="${{ github.event.before }}"
+            if [[ -z "${BEFORE_REF}" || "${BEFORE_REF}" == "0000000000000000000000000000000000000000" ]]; then
+              FILES=$(git diff-tree --no-commit-id --name-only -r "${{ github.sha }}" 2>/dev/null || true)
+            else
+              git fetch --no-tags --depth=1 origin "${BEFORE_REF}" "${{ github.sha }}" 2>/dev/null || true
+              FILES=$(git diff --name-only "${BEFORE_REF}" "${{ github.sha }}")
+            fi
           fi
 
-          if echo "${FILES}" | grep -qvE '^(docs/|deploy/k8s/|.*\.md$)' && [[ -n "${FILES}" ]]; then
+          if [[ -n "${FILES}" ]] && echo "${FILES}" | grep -qvE '^(docs/|deploy/k8s/|.*\.md$)'; then
             echo "code_changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "code_changed=false" >> "$GITHUB_OUTPUT"
           fi
+
 
   gitleaks:
     name: gitleaks

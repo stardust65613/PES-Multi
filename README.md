@@ -3,7 +3,7 @@
 > A self-hosted, LAN-accessible file storage application that encrypts files on the server before they are written to persistent storage.
 
 **Project status:** MVP under development  
-**Deployment target:** Personal Linux machine  
+**Deployment target:** Personal Linux machine or single-node K3s cluster  
 **Network scope:** Local Area Network (LAN)  
 **Architecture:** Modular monolith  
 **License:** Not specified yet
@@ -20,6 +20,7 @@
 - [Requirements](#requirements)
 - [Run locally](#run-locally)
 - [Run with Docker Compose](#run-with-docker-compose)
+- [Deploy on K3s](#deploy-on-k3s)
 - [LAN and HTTPS access](#lan-and-https-access)
 - [Configuration](#configuration)
 - [Data and persistence](#data-and-persistence)
@@ -45,7 +46,7 @@ The current backend implements a **Multi-user MVP**: one Bootstrap Admin manages
 - Protect file-encryption keys with a documented key hierarchy.
 - Require authentication and an unlocked Vault for protected file operations.
 - Support a maintainable, testable Go backend and Vue frontend.
-- Deploy the application using Docker Compose.
+- Deploy the application using Docker Compose or a single-node K3s cluster with Argo CD.
 
 ## Scope
 
@@ -68,6 +69,7 @@ The current backend implements a **Multi-user MVP**: one Bootstrap Admin manages
 - LAN access over HTTPS.
 - SQLite metadata storage.
 - Docker Compose deployment.
+- Single-node K3s deployment with a shared Helm chart and Argo CD.
 
 ### Explicitly excluded from the MVP
 
@@ -126,6 +128,7 @@ PES uses a modular-monolith backend. The Go application owns authentication, Vau
 | SQLite | User, Vault, file, folder, and related metadata |
 | Local filesystem | Encrypted file objects and application data |
 | Docker Compose | Local service orchestration |
+| K3s / Helm / Argo CD | Single-node Kubernetes deployment and GitOps sync |
 
 The diagram describes the intended architecture. Check the implementation status before assuming every feature is complete.
 
@@ -139,7 +142,8 @@ The diagram describes the intended architecture. Check the implementation status
 | Password-based KDF | Argon2id |
 | File encryption | AES-256-GCM |
 | Reverse proxy / HTTPS | Caddy |
-| Container orchestration | Docker Compose |
+| Container orchestration | Docker Compose or K3s (single node) |
+| K3s deployment tooling | Helm chart + Argo CD |
 | Deployment OS | Linux |
 
 Exact dependency versions should be taken from the repository's `go.mod`, frontend lockfile, and container configuration rather than copied from this overview.
@@ -202,6 +206,11 @@ pes/
 │   ├── package.json
 │   └── ...
 ├── deploy/
+│   ├── caddy/
+│   └── k8s/
+│       ├── chart/        # Shared Helm chart for dev, staging, prod
+│       ├── argocd/       # AppProjects, Applications, per-environment values
+│       └── scripts/      # bootstrap.sh, ops.sh
 ├── docs/
 ├── scripts/
 ├── .dockerignore
@@ -223,6 +232,8 @@ Database migrations are located at `backend/internal/database/migrations/`.
 - LAN connectivity between the host and client devices.
 - Sufficient disk space for encrypted objects, SQLite metadata, and backups.
 - A browser on each client device.
+
+For the single-node K3s deployment, also see the prerequisites in [Deploy on K3s](#deploy-on-k3s).
 
 For development without containers, install a Go version satisfying `backend/go.mod`, plus a compatible Node.js/npm version satisfying the frontend project configuration.
 
@@ -281,6 +292,44 @@ docker compose down
 
 Do not add `-v` unless you intentionally want to remove named volumes. Before destructive operations, verify where the database and encrypted files are mounted.
 
+## Deploy on K3s
+
+For a single-node K3s cluster, the repository provides a shared Helm chart and Argo CD definitions under `deploy/k8s/`. The same chart is deployed into three isolated namespaces: `pes-dev`, `pes-staging`, and `pes-prod`.
+
+- **Helm chart:** `deploy/k8s/chart/`
+- **Per-environment values:** `deploy/k8s/argocd/values/pes-<env>.yaml`
+- **Argo CD projects and applications:** `deploy/k8s/argocd/projects/` and `deploy/k8s/argocd/apps/`
+- **Bootstrap and operations scripts:** `deploy/k8s/scripts/`
+
+The K3s manifests assume the default K3s `local-path` StorageClass for the SQLite PVC and the bundled Traefik ingress controller. Staging is scaled to `0` by default (`backend.replicaCount: 0`, `web.replicaCount: 0`); dev and prod run one replica each. Argo CD auto-sync/self-heal is not enabled, so deployments are synced manually.
+
+Prerequisites:
+
+- A working single-node K3s cluster with Traefik and `local-path` available.
+- `kubectl` configured against the cluster.
+- Argo CD installed in the `argocd` namespace.
+- Pull access to the container images referenced in each environment's values file.
+
+Bootstrap namespaces and Argo CD applications from the repository root:
+
+```bash
+bash deploy/k8s/scripts/bootstrap.sh
+```
+
+Then update image tags and hostnames in `deploy/k8s/argocd/values/pes-<env>.yaml` as needed and sync the `pes-dev`, `pes-staging`, and `pes-prod` Applications manually in Argo CD.
+
+Scale an environment up or down when needed (safe only while Argo CD auto-sync/self-heal is disabled):
+
+```bash
+./deploy/k8s/scripts/ops.sh up dev
+./deploy/k8s/scripts/ops.sh down staging
+./deploy/k8s/scripts/ops.sh status
+```
+
+Configure local DNS or hosts entries for the environment hostnames defined in the values files (by default `pes-dev.home.arpa`, `pes-staging.home.arpa`, and `pes-multi.home.arpa`) so they resolve to the K3s node. The default values expose the Caddy web service through Traefik Ingress over HTTP without TLS; configure TLS before exposing an environment beyond the local network.
+
+See [K3s Deployment](docs/K3S_DEPLOYMENT.md) for the full architecture, namespace layout, storage details, and resource sizing.
+
 ## LAN and HTTPS access
 
 Caddy is configured as the HTTPS entry point and reverse proxy for both the user site (`https://<PES_HOST>`) and the Admin site (`https://admin.<PES_HOST>`), using an internal TLS certificate for private-network access. Configure local DNS or hosts entries for both hostnames; both must resolve to the PES host.
@@ -323,6 +372,7 @@ Status is intentionally separated from the target design.
 | Vue frontend and backend health connection | Implemented |
 | SQLite and migrations 001–005 | Implemented |
 | Docker Compose foundation | Implemented |
+| K3s deployment (Helm chart + Argo CD) | Manifests present for dev, staging, and prod; cluster validation pending |
 | Caddy LAN HTTPS routing | Configured and tested in the development environment |
 | Authentication, sessions, recovery, and per-user Vault | Backend implemented and tested; Recovery Key rotation and explicit Vault lock/unlock APIs are future items |
 | Multi-user Admin, invitations, password change, audit | Backend implemented and tested; frozen contract in `docs/API.md` |
@@ -339,6 +389,7 @@ A planned feature must not be described as implemented until its code and tests 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security Model](docs/SECURITY.md)
 - [Deployment Guide](docs/DEPLOYMENT.md)
+- [K3s Deployment Guide](docs/K3S_DEPLOYMENT.md)
 - [Development Guide](docs/DEVELOPMENT.md)
 - [API Design](docs/API.md)
 - [Database Design](docs/DATABASE.md)
